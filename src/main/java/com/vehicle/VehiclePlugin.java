@@ -1,17 +1,19 @@
 package com.vehicle;
 
 import com.google.inject.Provides;
-import com.vehicle.meshkit.FaceSides;
+import com.vehicle.car.Car;
+import com.vehicle.debug.DebugOverlay;
 import com.vehicle.meshkit.Mesh;
-import com.vehicle.meshkit.MeshModel;
 import com.vehicle.meshkit.ObjParser;
-import com.vehicle.meshkit.PoseLimits;
-import com.vehicle.meshkit.SceneObject;
+
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import javax.inject.Inject;
+
+import com.vehicle.motion.CarMotion;
+import com.vehicle.motion.VelocityTracker;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -58,14 +60,15 @@ public class VehiclePlugin extends Plugin
 	@Inject
 	private RenderCallbackManager renderCallbackManager;
 
-
-	private final Moving moving = new Moving();
+	private final VelocityTracker playerVelocity = new VelocityTracker();
 
 	private Mesh mesh;
-	private SceneObject car;
-	private boolean failed;
+	private Car car;
+	private CarMotion carMotion = new CarMotion();
 
 	private int ticksUntilLog;
+
+	private double timeOfLastFrame = -1;
 
 	private final RenderCallback renderCallback = new RenderCallback()
 	{
@@ -81,11 +84,11 @@ public class VehiclePlugin extends Plugin
 	@Override
 	protected void startUp() throws IOException
 	{
-		failed = false;
 		mesh = ObjParser.parse(readResource("ae86.obj"), readResource("ae86.mtl"), GAME_UNITS_PER_METRE);
 		renderCallbackManager.register(renderCallback);
+		car = new Car(mesh);
 
-		debugOverlay = new DebugOverlay(client, moving, config);
+		debugOverlay = new DebugOverlay(client, playerVelocity, config);
 		overlayManager.add(debugOverlay);
 	}
 
@@ -95,11 +98,8 @@ public class VehiclePlugin extends Plugin
 		renderCallbackManager.unregister(renderCallback);
 		isCarShown = false;
 
-		SceneObject oldCar = car;
-		car = null;
-		if (oldCar != null) {
-			clientThread.invoke(oldCar::hide);
-		}
+		Car oldCar = car;
+		clientThread.invoke(oldCar::hide);
 
 		overlayManager.remove(debugOverlay);
 	}
@@ -107,7 +107,9 @@ public class VehiclePlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
-		if (event.getGameState() == GameState.LOGGED_IN && car != null) {
+		if (event.getGameState() != GameState.LOGGED_IN) {
+			playerVelocity.reset();
+		} else {
 			car.registerAgain();
 		}
 	}
@@ -123,14 +125,14 @@ public class VehiclePlugin extends Plugin
 		int x = currentPos.getX();
 		int y = currentPos.getY();
 
-		moving.traceMovement(x, y);
+		playerVelocity.traceMovement(x, y);
 
 		if (++ticksUntilLog >= CLIENT_TICKS_PER_SEC) {
 			ticksUntilLog = 0;
 			log.debug("x {} y {} speed {}",
 					currentPos.getX(),
 					currentPos.getY(),
-					moving.getSpeed()
+					playerVelocity.getSpeed()
 					);
 		}
 	}
@@ -139,43 +141,35 @@ public class VehiclePlugin extends Plugin
 	public void onBeforeRender(BeforeRender event)
 	{
 		Player player = client.getLocalPlayer();
-		if (failed || player == null || client.getGameState() != GameState.LOGGED_IN) {
+		if (player == null || client.getGameState() != GameState.LOGGED_IN) {
 			isCarShown = false;
 			return;
 		}
 
-		if (car == null && !buildCar()) {
+		if (!car.build(client)) {
 			isCarShown = false;
 			return;
 		}
 
-		car.moveTo(player.getLocalLocation(), player.getWorldView().getPlane(), player.getCurrentOrientation());
+		double timeInSeconds = (double) System.currentTimeMillis() / 1000;
+		carMotion.update(
+				Math.min(timeInSeconds - timeOfLastFrame, 0.1),
+				playerVelocity,
+				config.driftAmount() / 100.0,
+				Math.toRadians(config.maxDriftAngle())
+		);
+
+		car.moveTo(player.getLocalLocation(), player.getWorldView().getPlane(), carMotion.getOrientation());
+		car.steer(carMotion.getSteerAngle());
 		car.show();
 		isCarShown = true;
+
+		timeOfLastFrame = timeInSeconds;
 	}
 
 	private boolean shouldDrawPlayer(Renderable renderable, boolean drawingUI) {
 		boolean isLocalPlayer = renderable instanceof Player && renderable == client.getLocalPlayer();
 		return !isLocalPlayer || !isCarShown || drawingUI;
-	}
-
-	private boolean buildCar()
-	{
-		MeshModel model;
-		try {
-			model = MeshModel.create(client, mesh, PoseLimits.getPoseLimitsAroundMesh(mesh, 0), FaceSides.FRONT_AND_BACK);
-		} catch (IllegalStateException e) {
-			log.warn("failed to create car model", e);
-			failed = true;
-			return false;
-		}
-
-		if (model == null) {
-			return false;
-		}
-
-		car = new SceneObject(client, model.getModel());
-		return true;
 	}
 
 	private static String readResource(String name) throws IOException

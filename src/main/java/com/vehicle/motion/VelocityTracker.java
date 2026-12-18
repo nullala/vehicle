@@ -1,8 +1,8 @@
-package com.vehicle;
+package com.vehicle.motion;
 
 import lombok.Getter;
 
-public class Moving {
+public class VelocityTracker {
     private static final double CLIENT_TICK = 0.02;
     private static final int HISTORY = 6;
 
@@ -17,9 +17,10 @@ public class Moving {
     private double speed;
     @Getter
     private double heading;
+    @Getter
     private boolean isMoving = false;
 
-    public Moving() {
+    public void reset() {
         next = 0;
         count = 0;
         isMoving = false;

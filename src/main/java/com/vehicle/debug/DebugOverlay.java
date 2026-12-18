@@ -1,5 +1,7 @@
-package com.vehicle;
+package com.vehicle.debug;
 
+import com.vehicle.VehicleConfig;
+import com.vehicle.motion.VelocityTracker;
 import net.runelite.api.Client;
 import net.runelite.api.Perspective;
 import net.runelite.api.Player;
@@ -14,10 +16,10 @@ import java.awt.*;
 public class DebugOverlay extends Overlay {
 
     private final Client client;
-    private final Moving moving;
+    private final VelocityTracker moving;
     private final VehicleConfig config;
 
-    public DebugOverlay(Client client, Moving moving, VehicleConfig config) {
+    public DebugOverlay(Client client, VelocityTracker moving, VehicleConfig config) {
         this.client = client;
         this.moving = moving;
         this.config = config;
