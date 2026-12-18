@@ -64,7 +64,7 @@ public class VehiclePlugin extends Plugin
 
 	private Mesh mesh;
 	private Car car;
-	private CarMotion carMotion = new CarMotion();
+	private final CarMotion carMotion = new CarMotion();
 
 	private int ticksUntilLog;
 
@@ -88,7 +88,7 @@ public class VehiclePlugin extends Plugin
 		renderCallbackManager.register(renderCallback);
 		car = new Car(mesh);
 
-		debugOverlay = new DebugOverlay(client, playerVelocity, config);
+		debugOverlay = new DebugOverlay(client, carMotion, config);
 		overlayManager.add(debugOverlay);
 	}
 

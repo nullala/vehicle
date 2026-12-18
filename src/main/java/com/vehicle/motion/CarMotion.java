@@ -1,13 +1,18 @@
 package com.vehicle.motion;
 
+import lombok.Getter;
+
 public class CarMotion {
     private static final double TWO_PI = Math.PI * 2.0f;
     private static final double RUN_SPEED = 128 * 2 / 0.6f;
     private static final double MAX_STEER = Math.toRadians(35);
     private static final double FOLLOW_RATE = 2.7;
 
+    @Getter
     private double target;
+    @Getter
     private double travelHeading;
+    @Getter
     private double bodyYaw;
 
     public void update(double deltaTime, VelocityTracker playerVelocity, double driftAmount, double maxDriftAngle) {
@@ -33,7 +38,7 @@ public class CarMotion {
 
     public double getSteerAngle() {
         double steer = -getAngleDiff(travelHeading, bodyYaw);
-        return clamp(steer, Math.toRadians(35));
+        return clamp(steer, MAX_STEER);
     }
 
     public int getOrientation() {
