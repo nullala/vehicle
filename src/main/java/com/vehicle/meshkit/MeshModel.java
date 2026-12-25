@@ -122,6 +122,31 @@ public class MeshModel {
         gameZ[index] = z;
     }
 
+    public PoseLimits getLimitsAroundVerticesNow() {
+        float lowestX = Float.MAX_VALUE;
+        float lowestY = Float.MAX_VALUE;
+        float lowestZ = Float.MAX_VALUE;
+
+        float highestX = -Float.MAX_VALUE;
+        float highestY = -Float.MAX_VALUE;
+        float highestZ = -Float.MAX_VALUE;
+
+        for (int index = 0; index < mesh.getVertices().size(); index++) {
+            float y = -gameY[index];
+
+            lowestX = Math.min(lowestX, gameX[index]);
+            highestX = Math.max(highestX, gameX[index]);
+
+            lowestY = Math.min(lowestY, y);
+            highestY = Math.max(highestY, y);
+
+            lowestZ = Math.min(lowestZ, gameZ[index]);
+            highestZ = Math.max(highestZ, gameZ[index]);
+        }
+
+        return new PoseLimits(lowestX, highestX, lowestY, highestY, lowestZ, highestZ);
+    }
+
     public void hideGroup(VertexGroup group) {
         Vector3 middle = mesh.getVertexGroupMiddle(group);
         for (int index : group.getVertexIndices()) {

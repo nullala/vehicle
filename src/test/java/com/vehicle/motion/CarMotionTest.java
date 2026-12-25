@@ -24,7 +24,7 @@ public class CarMotionTest
 		{
 			int x = (int) Math.round(-Math.sin(radians) * 1000 * tick);
 			int y = (int) Math.round(-Math.cos(radians) * 1000 * tick);
-			tracker.traceMovement(x, y);
+			tracker.addPosition(x, y);
 		}
 		return tracker;
 	}
@@ -34,7 +34,7 @@ public class CarMotionTest
 		VelocityTracker tracker = new VelocityTracker();
 		for (int tick = 0; tick < 10; tick++)
 		{
-			tracker.traceMovement(0, 0);
+			tracker.addPosition(0, 0);
 		}
 		return tracker;
 	}
@@ -142,5 +142,22 @@ public class CarMotionTest
 
 		assertEquals(WEST, motion.getBodyYaw(), TOLERANCE);
 		assertEquals(512, motion.getOrientation());
+	}
+
+	@Test
+	public void startsAgainAfterAFrameThatIsNotANumber()
+	{
+		CarMotion motion = new CarMotion();
+		run(motion, heading(WEST), 1, 1);
+
+		motion.update(Double.NaN, heading(WEST), 1, MAX_DRIFT);
+
+		assertEquals(0, motion.getBodyYaw(), TOLERANCE);
+		assertEquals(0, motion.getTravelHeading(), TOLERANCE);
+		assertEquals(0, motion.getPitchAngle(), TOLERANCE);
+
+		run(motion, heading(WEST), NO_DRIFT, 10);
+
+		assertEquals(WEST, motion.getBodyYaw(), TOLERANCE);
 	}
 }

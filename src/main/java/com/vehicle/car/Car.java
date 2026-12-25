@@ -1,10 +1,12 @@
 package com.vehicle.car;
 
 import com.vehicle.meshkit.*;
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.coords.LocalPoint;
 
+import javax.annotation.Nullable;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -27,6 +29,9 @@ public class Car {
 
     private final Body body;
 
+    @Getter
+    private final PoseLimits poseLimits;
+
     private double spinAngle;
 
     private Set<String> hiddenGroups = Set.of();
@@ -48,6 +53,8 @@ public class Car {
                 mesh.getGroup("headlight"),
                 mesh.getGroup("steering_wheel")
         );
+
+        this.poseLimits = calculatePoseLimits();
     }
 
     public Vector3 getBodyPivot() {
@@ -56,6 +63,15 @@ public class Car {
 
     public double getBodyRoll() {
         return body.getRollRadians();
+    }
+
+    public double getBodyPitch() {
+        return body.getPitchRadians();
+    }
+
+    @Nullable
+    public PoseLimits getLimitsAroundVerticesNow() {
+        return isBuilt() ? meshModel.getLimitsAroundVerticesNow() : null;
     }
 
     public boolean isBuilt() {
@@ -73,7 +89,7 @@ public class Car {
         }
 
         try {
-            meshModel = MeshModel.create(client, mesh, getPoseLimits(), FaceSides.FRONT_AND_BACK);
+            meshModel = MeshModel.create(client, mesh, poseLimits, FaceSides.FRONT_AND_BACK);
         } catch (IllegalStateException e) {
             log.warn("failed to create car model", e);
             hasFailed = true;
@@ -85,14 +101,14 @@ public class Car {
         }
 
         sceneObject = new SceneObject(client, meshModel.getModel());
-        hideGroups();
+        squashHiddenGroups();
         return true;
     }
 
-    private PoseLimits getPoseLimits() {
-        PoseLimits limits = PoseLimits.getPoseLimitsAroundMesh(mesh, body.getFurthestMoveFromRest());
+    private PoseLimits calculatePoseLimits() {
+        PoseLimits limits = PoseLimits.getPoseLimitsAroundMesh(mesh, body.getTiltMargin());
         for (Wheel wheel : new Wheel[]{frontLeftWheel, frontRightWheel, rearLeftWheel, rearRightWheel}) {
-            limits = limits.withRoomForSphere(wheel.getMiddle(), wheel.getReach());
+            limits = limits.withRoomForSphere(wheel.getMiddle(), wheel.getBoundingRadius());
         }
 
         return limits;
@@ -109,10 +125,10 @@ public class Car {
         }
 
         hiddenGroups = known;
-        hideGroups();
+        squashHiddenGroups();
     }
 
-    private void hideGroups() {
+    private void squashHiddenGroups() {
         if (isBuilt()) {
             for (String name : hiddenGroups) {
                 meshModel.hideGroup(mesh.getGroup(name));
@@ -120,7 +136,7 @@ public class Car {
         }
     }
 
-    public void pose(double distance, double steerRadians, double rollRadians) {
+    public void pose(double distance, double steerRadians, double rollRadians, double pitchRadians) {
         if (isBuilt()) {
             spinAngle -= distance / rearLeftWheel.getRadius();
             spinAngle %= TWO_PI;
@@ -130,9 +146,9 @@ public class Car {
             rearLeftWheel.pose(meshModel, spinAngle, 0);
             rearRightWheel.pose(meshModel, spinAngle, 0);
 
-            body.tilt(meshModel, rollRadians);
+            body.tilt(meshModel, rollRadians, pitchRadians);
 
-            hideGroups();
+            squashHiddenGroups();
         }
     }
 

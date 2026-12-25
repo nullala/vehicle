@@ -16,7 +16,7 @@ public class VelocityTrackerTest
 		VelocityTracker tracker = new VelocityTracker();
 		for (int tick = 0; tick < 10; tick++)
 		{
-			tracker.traceMovement(1000 + xPerTick * tick, 1000 + yPerTick * tick);
+			tracker.addPosition(1000 + xPerTick * tick, 1000 + yPerTick * tick);
 		}
 		return tracker;
 	}
@@ -44,7 +44,7 @@ public class VelocityTrackerTest
 		VelocityTracker tracker = moving(-10, 0);
 		for (int tick = 0; tick < 10; tick++)
 		{
-			tracker.traceMovement(910, 1000);
+			tracker.addPosition(910, 1000);
 		}
 
 		assertFalse(tracker.isMoving());
@@ -56,7 +56,7 @@ public class VelocityTrackerTest
 	public void onePositionIsNotEnoughToMove()
 	{
 		VelocityTracker tracker = new VelocityTracker();
-		tracker.traceMovement(1000, 1000);
+		tracker.addPosition(1000, 1000);
 
 		assertFalse(tracker.isMoving());
 	}
@@ -68,7 +68,7 @@ public class VelocityTrackerTest
 		assertTrue(tracker.isMoving());
 
 		tracker.reset();
-		tracker.traceMovement(90000, 90000);
+		tracker.addPosition(90000, 90000);
 
 		assertFalse(tracker.isMoving());
 		assertEquals(0, tracker.getSpeed(), TOLERANCE);

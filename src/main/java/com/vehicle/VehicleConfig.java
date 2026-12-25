@@ -62,4 +62,14 @@ public interface VehicleConfig extends Config {
     default boolean showTilt() {
         return false;
     }
+
+    @ConfigItem(
+            keyName = "showPoseLimits",
+            name = "Show pose limits",
+            description = "debug: draw the box the car promised to stay in (yellow) and the box around the car as it is "
+                    + "now (green, or red when it sticks out). only used while Show Debug is on"
+    )
+    default boolean showPoseLimits() {
+        return false;
+    }
 }

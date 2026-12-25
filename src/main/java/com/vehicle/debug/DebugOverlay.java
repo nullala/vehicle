@@ -2,6 +2,7 @@ package com.vehicle.debug;
 
 import com.vehicle.VehicleConfig;
 import com.vehicle.car.Car;
+import com.vehicle.meshkit.PoseLimits;
 import com.vehicle.meshkit.Vector3;
 import com.vehicle.motion.CarMotion;
 import net.runelite.api.Client;
@@ -30,6 +31,9 @@ public class DebugOverlay extends Overlay {
     private static final Color Z_AXIS_COLOR = new Color(80, 140, 255);
     private static final int GRID_OPACITY = 70;
     private static final Color TILT_COLOR = Color.MAGENTA;
+    private static final Color LIMITS_COLOR = Color.YELLOW;
+    private static final Color INSIDE_LIMITS_COLOR = Color.GREEN;
+    private static final Color OUTSIDE_LIMITS_COLOR = Color.RED;
 
     private final Client client;
     private final CarMotion carMotion;
@@ -75,9 +79,48 @@ public class DebugOverlay extends Overlay {
 
         if (config.showTilt()) {
             drawTilt(graphics, player);
+            drawPitch(graphics, player);
+        }
+
+        if (config.showPoseLimits()) {
+            drawPoseLimits(graphics, player);
         }
 
         return null;
+    }
+
+    private void drawPoseLimits(Graphics2D graphics, Player player) {
+        PoseLimits limits = car.getPoseLimits();
+        PoseLimits now = car.getLimitsAroundVerticesNow();
+        if (now == null) {
+            return;
+        }
+
+        graphics.setStroke(new BasicStroke(1));
+        drawBox(graphics, player, limits, LIMITS_COLOR);
+
+        boolean inside = limits.contains(now);
+        graphics.setStroke(new BasicStroke(2));
+        drawBox(graphics, player, now, inside ? INSIDE_LIMITS_COLOR : OUTSIDE_LIMITS_COLOR);
+
+        if (!inside) {
+            Vector3 top = new Vector3(0, limits.getHighestY(), 0);
+            drawCarText(graphics, player, OUTSIDE_LIMITS_COLOR, top, "outside pose limits");
+        }
+    }
+
+    private void drawBox(Graphics2D graphics, Player player, PoseLimits box, Color color) {
+        float[] xs = {box.getLowestX(), box.getHighestX()};
+        float[] ys = {box.getLowestY(), box.getHighestY()};
+        float[] zs = {box.getLowestZ(), box.getHighestZ()};
+
+        for (int a = 0; a < 2; a++) {
+            for (int b = 0; b < 2; b++) {
+                drawCarLine(graphics, player, color, new Vector3(xs[0], ys[a], zs[b]), new Vector3(xs[1], ys[a], zs[b]));
+                drawCarLine(graphics, player, color, new Vector3(xs[a], ys[0], zs[b]), new Vector3(xs[a], ys[1], zs[b]));
+                drawCarLine(graphics, player, color, new Vector3(xs[a], ys[b], zs[0]), new Vector3(xs[a], ys[b], zs[1]));
+            }
+        }
     }
 
     private void drawGrids(Graphics2D graphics, Player player) {
@@ -127,6 +170,16 @@ public class DebugOverlay extends Overlay {
         drawCarLine(graphics, player, TILT_COLOR, bodyPivot.minus(tilted), bodyPivot.plus(tilted));
         drawCarText(graphics, player, TILT_COLOR, bodyPivot.plus(tilted),
                 String.format("roll %.1f\u00b0", Math.toDegrees(roll)));
+    }
+
+    private void drawPitch(Graphics2D graphics, Player player) {
+        double pitch = car.getBodyPitch();
+        Vector3 tilted = new Vector3(0, 0, TILT_LINE_HALF_LENGTH).rotateX(pitch);
+
+        graphics.setStroke(new BasicStroke(3));
+        drawCarLine(graphics, player, Color.PINK, bodyPivot.minus(tilted), bodyPivot.plus(tilted));
+        drawCarText(graphics, player, Color.PINK, bodyPivot.plus(tilted),
+                String.format("pitch %.1f\u00b0", Math.toDegrees(pitch)));
     }
 
     private void drawCarLine(Graphics2D graphics, Player player, Color color, Vector3 from, Vector3 to) {

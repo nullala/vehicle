@@ -1,6 +1,8 @@
 package com.vehicle.meshkit;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -41,5 +43,16 @@ public class PoseLimitsTest
 		assertEquals(20, limits.getHighestY(), TOLERANCE);
 		assertEquals(-30, limits.getLowestZ(), TOLERANCE);
 		assertEquals(30, limits.getHighestZ(), TOLERANCE);
+	}
+
+	@Test
+	public void containsLimitsThatDoNotStickOutOnAnySide()
+	{
+		PoseLimits limits = new PoseLimits(-10, 10, 0, 20, -30, 30);
+
+		assertTrue(limits.contains(limits));
+		assertTrue(limits.contains(new PoseLimits(-5, 5, 1, 19, -29, 29)));
+		assertFalse(limits.contains(new PoseLimits(-5, 5, 1, 21, -29, 29)));
+		assertFalse(limits.contains(new PoseLimits(-11, 5, 1, 19, -29, 29)));
 	}
 }

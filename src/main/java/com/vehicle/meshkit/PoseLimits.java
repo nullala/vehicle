@@ -15,6 +15,12 @@ public class PoseLimits {
     private final float lowestZ;
     private final float highestZ;
 
+    public boolean contains(PoseLimits other) {
+        return other.lowestX >= lowestX && other.highestX <= highestX
+                && other.lowestY >= lowestY && other.highestY <= highestY
+                && other.lowestZ >= lowestZ && other.highestZ <= highestZ;
+    }
+
     public PoseLimits withRoomForSphere(Vector3 middle, float radius) {
         return new PoseLimits(
                 Math.min(lowestX, middle.getX() - radius), Math.max(highestX, middle.getX() + radius),

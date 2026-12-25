@@ -11,6 +11,7 @@ import java.util.List;
 
 public class Body {
     private static final double MAX_ROLL = Math.toRadians(7);
+    private static final double MAX_PITCH = Math.toRadians(3);
 
     private final Mesh mesh;
     @Getter
@@ -20,20 +21,25 @@ public class Body {
     @Getter
     private double rollRadians;
 
+    @Getter
+    private double pitchRadians;
+
     public Body(Mesh mesh, Vector3 pivot, VertexGroup... vertexGroups) {
         this.mesh = mesh;
         this.pivot = pivot;
         this.vertexGroups = List.of(vertexGroups);
     }
 
-    public void tilt(MeshModel meshModel, double wantedRollRadians) {
-        rollRadians = Math.max(-MAX_ROLL, Math.min(MAX_ROLL, wantedRollRadians));
+    public void tilt(MeshModel meshModel, double targetRollRadians, double targetPitchRadians) {
+        rollRadians = Math.max(-MAX_ROLL, Math.min(MAX_ROLL, targetRollRadians));
+        pitchRadians = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, targetPitchRadians));
 
         for (VertexGroup vertexGroup : vertexGroups) {
             for (int index : vertexGroup.getVertexIndices()) {
                 Vector3 pos = mesh.getVertices().get(index)
                         .minus(pivot)
                         .rotateZ(rollRadians)
+                        .rotateX(pitchRadians)
                         .plus(pivot);
 
                 meshModel.setVertex(index, pos);
@@ -41,15 +47,18 @@ public class Body {
         }
     }
 
-    public float getFurthestMoveFromRest() {
-        double furthestFromPivot = 0;
+    public float getTiltMargin() {
+        double rollRadius = 0;
+        double pitchRadius = 0;
+
         for (VertexGroup vertexGroup : vertexGroups) {
             for (int index : vertexGroup.getVertexIndices()) {
                 Vector3 fromPivot = mesh.getVertices().get(index).minus(pivot);
-                furthestFromPivot = Math.max(furthestFromPivot, Math.hypot(fromPivot.getX(), fromPivot.getY()));
+                rollRadius = Math.max(rollRadius, Math.hypot(fromPivot.getX(), fromPivot.getY()));
+                pitchRadius = Math.max(pitchRadius, Math.hypot(fromPivot.getY(), fromPivot.getZ()));
             }
         }
 
-        return (float) (furthestFromPivot * MAX_ROLL);
+        return (float) (rollRadius * MAX_ROLL + pitchRadius * MAX_PITCH);
     }
 }

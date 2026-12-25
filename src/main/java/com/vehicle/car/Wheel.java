@@ -34,7 +34,7 @@ public class Wheel {
         }
     }
 
-    public float getReach() {
+    public float getBoundingRadius() {
         float reach = 0;
         for (int index : vertexGroup.getVertexIndices()) {
             reach = Math.max(reach, mesh.getVertices().get(index).minus(middle).length());

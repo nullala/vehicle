@@ -8,8 +8,10 @@ public class CarMotion {
     private static final double MAX_STEER = Math.toRadians(35);
     private static final double ROLL_SHARE_OF_SLIDE = 0.3;
     private static final double TRAVEL_FOLLOW_RATE = 2.7;
-    private static final double BODY_FOLLOW_RATE = 8;
+    private static final double YAW_FOLLOW_RATE = 8;
     private static final double SPEED_OF_FULL_DRIFT = RUN_SPEED / 1.3;
+    private static final double PITCH_PER_ACCELERATION = 0.00006;
+    private static final double PITCH_FOLLOW_RATE = 5;
 
     private static final int GAME_ANGLE_UNITS_PER_TURN = 2048;
     private static final int GAME_ANGLE_MASK = GAME_ANGLE_UNITS_PER_TURN - 1;
@@ -20,8 +22,21 @@ public class CarMotion {
     private double travelHeading;
     @Getter
     private double bodyYaw;
+    @Getter
+    private double pitchAngle;
+
+    private double prevSpeed;
 
     public void update(double deltaTime, VelocityTracker playerVelocity, double driftAmount, double maxDriftAngle) {
+        if (deltaTime > 0) {
+            double acceleration = (playerVelocity.getSpeed() - prevSpeed) / deltaTime;
+            double targetPitch = -acceleration * PITCH_PER_ACCELERATION;
+
+            pitchAngle += (targetPitch - pitchAngle) * (1 - Math.exp(-deltaTime * PITCH_FOLLOW_RATE));
+        }
+
+        prevSpeed = playerVelocity.getSpeed();
+
         boolean moving = playerVelocity.isMoving();
 
         if (moving) {
@@ -31,11 +46,23 @@ public class CarMotion {
         travelHeading += getAngleDiff(target, travelHeading) * (1 - Math.exp(-deltaTime * TRAVEL_FOLLOW_RATE));
 
         double behind = getAngleDiff(target, travelHeading);
-        double grip = Math.min(1, playerVelocity.getSpeed() / SPEED_OF_FULL_DRIFT);
+        double driftStrength = Math.min(1, playerVelocity.getSpeed() / SPEED_OF_FULL_DRIFT);
 
-        double slide = moving ? clamp(behind * driftAmount, maxDriftAngle) * grip : 0;
+        double slide = moving ? clamp(behind * driftAmount, maxDriftAngle) * driftStrength : 0;
 
-        bodyYaw += getAngleDiff(target + slide, bodyYaw) * (1 - Math.exp(-deltaTime * BODY_FOLLOW_RATE));
+        bodyYaw += getAngleDiff(target + slide, bodyYaw) * (1 - Math.exp(-deltaTime * YAW_FOLLOW_RATE));
+
+        if (!Double.isFinite(target + travelHeading + bodyYaw + pitchAngle)) {
+            reset();
+        }
+    }
+
+    private void reset() {
+        target = 0;
+        travelHeading = 0;
+        bodyYaw = 0;
+        pitchAngle = 0;
+        prevSpeed = 0;
     }
 
     private static double clamp(double value, double limit) {

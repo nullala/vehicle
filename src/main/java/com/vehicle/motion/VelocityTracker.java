@@ -26,7 +26,7 @@ public class VelocityTracker {
         isMoving = false;
     }
 
-    public void traceMovement(int x, int y) {
+    public void addPosition(int x, int y) {
         historyX[next] = x;
         historyY[next] = y;
 

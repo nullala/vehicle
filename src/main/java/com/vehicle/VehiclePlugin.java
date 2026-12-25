@@ -131,7 +131,7 @@ public class VehiclePlugin extends Plugin
 		}
 
 		LocalPoint position = player.getLocalLocation();
-		playerVelocity.traceMovement(position.getX(), position.getY());
+		playerVelocity.addPosition(position.getX(), position.getY());
 
 		if (++ticksSinceLog >= CLIENT_TICKS_PER_SEC)
 		{
@@ -170,7 +170,7 @@ public class VehiclePlugin extends Plugin
 		hideDebugParts();
 
 		car.moveTo(player.getLocalLocation(), player.getWorldView().getPlane(), carMotion.getOrientation());
-		car.pose(playerVelocity.getSpeed() * deltaTime, carMotion.getSteerAngle(), carMotion.getRollAngle());
+		car.pose(playerVelocity.getSpeed() * deltaTime, carMotion.getSteerAngle(), carMotion.getRollAngle(), carMotion.getPitchAngle());
 		car.show();
 	}
 
