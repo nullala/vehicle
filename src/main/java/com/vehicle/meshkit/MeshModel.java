@@ -112,10 +112,27 @@ public class MeshModel {
         }
     }
 
-    public void setVertex(int vertex, float x, float y, float z) {
-        gameX[vertex] = x;
-        gameY[vertex] = -y;
-        gameZ[vertex] = z;
+    public void setVertex(int index, Vector3 vec) {
+        setVertex(index, vec.getX(), vec.getY(), vec.getZ());
+    }
+
+    public void setVertex(int index, float x, float y, float z) {
+        gameX[index] = x;
+        gameY[index] = -y;
+        gameZ[index] = z;
+    }
+
+    public void hideGroup(VertexGroup group) {
+        Vector3 middle = mesh.getVertexGroupMiddle(group);
+        for (int index : group.getVertexIndices()) {
+            setVertex(index, middle);
+        }
+    }
+
+    public void showGroup(VertexGroup group) {
+        for (int index : group.getVertexIndices()) {
+            setVertex(index, mesh.getVertices().get(index));
+        }
     }
 
     public void setColorOfFacesWithTag(String tag, int rgb) {

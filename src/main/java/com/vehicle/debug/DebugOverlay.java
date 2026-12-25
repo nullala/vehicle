@@ -11,19 +11,24 @@ import net.runelite.api.coords.LocalPoint;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
+import net.runelite.client.ui.overlay.OverlayUtil;
 
 import java.awt.*;
+import java.util.List;
 
 public class DebugOverlay extends Overlay {
+    private static final Point PART_NAMES_POSITION = new Point(10, 40);
 
     private final Client client;
     private final CarMotion carMotion;
     private final VehicleConfig config;
+    private final String partNames;
 
-    public DebugOverlay(Client client, CarMotion carMotion, VehicleConfig config) {
+    public DebugOverlay(Client client, CarMotion carMotion, VehicleConfig config, List<String> partNames) {
         this.client = client;
         this.carMotion = carMotion;
         this.config = config;
+        this.partNames = "parts: " + String.join(", ", partNames);
 
         setPosition(OverlayPosition.DYNAMIC);
         setLayer(OverlayLayer.ABOVE_SCENE);
@@ -44,6 +49,8 @@ public class DebugOverlay extends Overlay {
         drawDirection(graphics, player, carMotion.getTarget(), Color.RED, 384);
         drawDirection(graphics, player, carMotion.getTravelHeading(), Color.YELLOW, 320);
         drawDirection(graphics, player, carMotion.getBodyYaw(), Color.GREEN, 256);
+
+        OverlayUtil.renderTextLocation(graphics, PART_NAMES_POSITION, partNames, Color.WHITE);
 
         return null;
     }

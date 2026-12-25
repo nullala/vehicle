@@ -6,7 +6,12 @@ public class CarMotion {
     private static final double TWO_PI = Math.PI * 2.0f;
     private static final double RUN_SPEED = 128 * 2 / 0.6f;
     private static final double MAX_STEER = Math.toRadians(35);
-    private static final double FOLLOW_RATE = 2.7;
+    private static final double TRAVEL_FOLLOW_RATE = 2.7;
+    private static final double BODY_FOLLOW_RATE = 8;
+    private static final double SPEED_OF_FULL_DRIFT = RUN_SPEED / 1.3;
+
+    private static final int GAME_ANGLE_UNITS_PER_TURN = 2048;
+    private static final int GAME_ANGLE_MASK = GAME_ANGLE_UNITS_PER_TURN - 1;
 
     @Getter
     private double target;
@@ -22,14 +27,14 @@ public class CarMotion {
             target = playerVelocity.getHeading();
         }
 
-        travelHeading += getAngleDiff(target, travelHeading) * (1 - Math.exp(-deltaTime * FOLLOW_RATE));
+        travelHeading += getAngleDiff(target, travelHeading) * (1 - Math.exp(-deltaTime * TRAVEL_FOLLOW_RATE));
 
         double behind = getAngleDiff(target, travelHeading);
-        double grip = Math.min(1, playerVelocity.getSpeed() / RUN_SPEED * 1.3);
+        double grip = Math.min(1, playerVelocity.getSpeed() / SPEED_OF_FULL_DRIFT);
 
         double slide = moving ? clamp(behind * driftAmount, maxDriftAngle) * grip : 0;
 
-        bodyYaw += getAngleDiff(target + slide, bodyYaw) * (1 - Math.exp(-deltaTime * 8));
+        bodyYaw += getAngleDiff(target + slide, bodyYaw) * (1 - Math.exp(-deltaTime * BODY_FOLLOW_RATE));
     }
 
     private static double clamp(double value, double limit) {
@@ -42,7 +47,7 @@ public class CarMotion {
     }
 
     public int getOrientation() {
-        return (int) Math.round(bodyYaw / TWO_PI * 2048) & 2047;
+        return (int) Math.round(bodyYaw / TWO_PI * GAME_ANGLE_UNITS_PER_TURN) & GAME_ANGLE_MASK;
     }
 
     private static double getAngleDiff(double to, double from) {

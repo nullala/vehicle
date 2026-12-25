@@ -15,6 +15,14 @@ public class PoseLimits {
     private final float lowestZ;
     private final float highestZ;
 
+    public PoseLimits withRoomForSphere(Vector3 middle, float radius) {
+        return new PoseLimits(
+                Math.min(lowestX, middle.getX() - radius), Math.max(highestX, middle.getX() + radius),
+                Math.min(lowestY, middle.getY() - radius), Math.max(highestY, middle.getY() + radius),
+                Math.min(lowestZ, middle.getZ() - radius), Math.max(highestZ, middle.getZ() + radius)
+        );
+    }
+
     public static PoseLimits getPoseLimitsAroundMesh(Mesh mesh, float margin) {
         float lowestX = Float.MAX_VALUE;
         float lowestY = Float.MAX_VALUE;

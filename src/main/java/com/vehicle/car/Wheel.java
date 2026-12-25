@@ -4,38 +4,42 @@ import com.vehicle.meshkit.Mesh;
 import com.vehicle.meshkit.MeshModel;
 import com.vehicle.meshkit.Vector3;
 import com.vehicle.meshkit.VertexGroup;
+import lombok.Getter;
 
 public class Wheel {
     private final Mesh mesh;
     private final VertexGroup vertexGroup;
+    @Getter
     private final Vector3 middle;
+    @Getter
+    private final float radius;
 
     public Wheel(Mesh mesh, VertexGroup vertexGroup) {
         this.mesh = mesh;
         this.vertexGroup = vertexGroup;
 
         middle = mesh.getVertexGroupMiddle(vertexGroup);
+        radius = mesh.getVertexGroupSize(vertexGroup).getY() / 2;
     }
 
-    public void steer(MeshModel meshModel, float degrees) {
-        float cos = (float) Math.cos(Math.toRadians(degrees));
-        float sin = (float) Math.sin(Math.toRadians(degrees));
-
+    public void pose(MeshModel meshModel, double spinRadians, double steerRadians) {
         for (int index : vertexGroup.getVertexIndices()) {
-            Vector3 current = mesh.getVertices().get(index);
+            Vector3 position = mesh.getVertices().get(index)
+                    .minus(middle)
+                    .rotateX(spinRadians)
+                    .rotateY(-steerRadians)
+                    .plus(middle);
 
-            float offsetX = current.getX() - middle.getX();
-            float offsetZ = current.getZ() - middle.getZ();
-
-            float rotatedX = offsetX * cos - offsetZ * sin;
-            float rotatedZ = offsetX * sin + offsetZ * cos;
-
-            meshModel.setVertex(
-                    index,
-                    middle.getX() + rotatedX,
-                    current.getY(),
-                    middle.getZ() + rotatedZ
-            );
+            meshModel.setVertex(index, position);
         }
+    }
+
+    public float getReach() {
+        float reach = 0;
+        for (int index : vertexGroup.getVertexIndices()) {
+            reach = Math.max(reach, mesh.getVertices().get(index).minus(middle).length());
+        }
+
+        return reach;
     }
 }

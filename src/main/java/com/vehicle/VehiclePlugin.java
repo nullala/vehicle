@@ -5,15 +5,16 @@ import com.vehicle.car.Car;
 import com.vehicle.debug.DebugOverlay;
 import com.vehicle.meshkit.Mesh;
 import com.vehicle.meshkit.ObjParser;
-
+import com.vehicle.motion.CarMotion;
+import com.vehicle.motion.VelocityTracker;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
+import javax.annotation.Nullable;
 import javax.inject.Inject;
-
-import com.vehicle.motion.CarMotion;
-import com.vehicle.motion.VelocityTracker;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -42,6 +43,8 @@ public class VehiclePlugin extends Plugin
 {
 	private static final float GAME_UNITS_PER_METRE = 78f;
 	private static final int CLIENT_TICKS_PER_SEC = 50;
+	private static final double LONGEST_FRAME_SECONDS = 0.1;
+	private static final double NANOS_PER_SECOND = 1_000_000_000;
 
 	@Inject
 	private Client client;
@@ -52,23 +55,14 @@ public class VehiclePlugin extends Plugin
 	@Inject
 	private OverlayManager overlayManager;
 
-	private DebugOverlay debugOverlay;
+	@Inject
+	private RenderCallbackManager renderCallbackManager;
 
 	@Inject
 	private VehicleConfig config;
 
-	@Inject
-	private RenderCallbackManager renderCallbackManager;
-
 	private final VelocityTracker playerVelocity = new VelocityTracker();
-
-	private Mesh mesh;
-	private Car car;
 	private final CarMotion carMotion = new CarMotion();
-
-	private int ticksUntilLog;
-
-	private double timeOfLastFrame = -1;
 
 	private final RenderCallback renderCallback = new RenderCallback()
 	{
@@ -79,16 +73,26 @@ public class VehiclePlugin extends Plugin
 		}
 	};
 
+	private Car car;
+	private DebugOverlay debugOverlay;
+
 	private boolean isCarShown = false;
+	private long nanosAtLastFrame;
+	private int ticksSinceLog;
+	private String hiddenPartsText = "";
 
 	@Override
 	protected void startUp() throws IOException
 	{
-		mesh = ObjParser.parse(readResource("ae86.obj"), readResource("ae86.mtl"), GAME_UNITS_PER_METRE);
-		renderCallbackManager.register(renderCallback);
-		car = new Car(mesh);
+		Mesh mesh = ObjParser.parse(readResource("ae86.obj"), readResource("ae86.mtl"), GAME_UNITS_PER_METRE);
 
-		debugOverlay = new DebugOverlay(client, carMotion, config);
+		car = new Car(mesh);
+		hiddenPartsText = "";
+		nanosAtLastFrame = System.nanoTime();
+
+		renderCallbackManager.register(renderCallback);
+
+		debugOverlay = new DebugOverlay(client, carMotion, config, mesh.getGroupNames());
 		overlayManager.add(debugOverlay);
 	}
 
@@ -96,94 +100,132 @@ public class VehiclePlugin extends Plugin
 	protected void shutDown()
 	{
 		renderCallbackManager.unregister(renderCallback);
+		overlayManager.remove(debugOverlay);
+
 		isCarShown = false;
 
 		Car oldCar = car;
 		clientThread.invoke(oldCar::hide);
-
-		overlayManager.remove(debugOverlay);
 	}
 
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
-		if (event.getGameState() != GameState.LOGGED_IN) {
-			playerVelocity.reset();
-		} else {
+		if (event.getGameState() == GameState.LOGGED_IN)
+		{
 			car.registerAgain();
+		}
+		else
+		{
+			playerVelocity.reset();
 		}
 	}
 
 	@Subscribe
-	public void onClientTick(ClientTick tick) {
-		Player player = client.getLocalPlayer();
-		if (client.getGameState() != GameState.LOGGED_IN || player == null) {
+	public void onClientTick(ClientTick tick)
+	{
+		Player player = getLoggedInPlayer();
+		if (player == null)
+		{
 			return;
 		}
 
-		LocalPoint currentPos = player.getLocalLocation();
-		int x = currentPos.getX();
-		int y = currentPos.getY();
+		LocalPoint position = player.getLocalLocation();
+		playerVelocity.traceMovement(position.getX(), position.getY());
 
-		playerVelocity.traceMovement(x, y);
-
-		if (++ticksUntilLog >= CLIENT_TICKS_PER_SEC) {
-			ticksUntilLog = 0;
-			log.debug("x {} y {} speed {}",
-					currentPos.getX(),
-					currentPos.getY(),
-					playerVelocity.getSpeed()
-					);
+		if (++ticksSinceLog >= CLIENT_TICKS_PER_SEC)
+		{
+			ticksSinceLog = 0;
+			log.debug("x {} y {} speed {}", position.getX(), position.getY(), playerVelocity.getSpeed());
 		}
 	}
 
 	@Subscribe
 	public void onBeforeRender(BeforeRender event)
 	{
-		Player player = client.getLocalPlayer();
-		if (player == null || client.getGameState() != GameState.LOGGED_IN) {
+		Player player = getLoggedInPlayer();
+		if (player == null || !car.build(client))
+		{
 			isCarShown = false;
 			return;
 		}
 
-		if (!car.build(client)) {
-			isCarShown = false;
-			return;
-		}
-
-		double timeInSeconds = (double) System.currentTimeMillis() / 1000;
-		carMotion.update(
-				Math.min(timeInSeconds - timeOfLastFrame, 0.1),
-				playerVelocity,
-				config.driftAmount() / 100.0,
-				Math.toRadians(config.maxDriftAngle())
-		);
-
-		car.moveTo(player.getLocalLocation(), player.getWorldView().getPlane(), carMotion.getOrientation());
-		car.steer(carMotion.getSteerAngle());
-		car.show();
+		driveCar(player);
 		isCarShown = true;
-
-		timeOfLastFrame = timeInSeconds;
 	}
 
-	private boolean shouldDrawPlayer(Renderable renderable, boolean drawingUI) {
-		boolean isLocalPlayer = renderable instanceof Player && renderable == client.getLocalPlayer();
-		return !isLocalPlayer || !isCarShown || drawingUI;
+	private void driveCar(Player player)
+	{
+		long nanos = System.nanoTime();
+		double deltaTime = Math.min((nanos - nanosAtLastFrame) / NANOS_PER_SECOND, LONGEST_FRAME_SECONDS);
+		nanosAtLastFrame = nanos;
+
+		carMotion.update(
+			deltaTime,
+			playerVelocity,
+			config.driftAmount() / 100.0,
+			Math.toRadians(config.maxDriftAngle())
+		);
+
+		hideDebugParts();
+
+		car.moveTo(player.getLocalLocation(), player.getWorldView().getPlane(), carMotion.getOrientation());
+		car.updateWheels(playerVelocity.getSpeed() * deltaTime, carMotion.getSteerAngle());
+		car.show();
+	}
+
+	private void hideDebugParts()
+	{
+		String text = config.showDebug() ? config.hiddenParts() : "";
+		if (text.equals(hiddenPartsText))
+		{
+			return;
+		}
+
+		hiddenPartsText = text;
+
+		Set<String> names = new HashSet<>();
+		for (String name : text.split(","))
+		{
+			names.add(name.strip());
+		}
+
+		car.setHiddenGroups(names);
+	}
+
+	@Nullable
+	private Player getLoggedInPlayer()
+	{
+		if (client.getGameState() != GameState.LOGGED_IN)
+		{
+			return null;
+		}
+
+		return client.getLocalPlayer();
+	}
+
+	private boolean shouldDrawPlayer(Renderable renderable, boolean drawingUI)
+	{
+		boolean isHiddenPlayer = isCarShown && renderable == client.getLocalPlayer();
+		return !isHiddenPlayer || drawingUI;
 	}
 
 	private static String readResource(String name) throws IOException
 	{
-		try (InputStream in = VehiclePlugin.class.getResourceAsStream(name)) {
-			if (in == null) {
+		try (InputStream in = VehiclePlugin.class.getResourceAsStream(name))
+		{
+			if (in == null)
+			{
 				throw new FileNotFoundException(name + " not found");
 			}
+
 			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
 		}
 	}
 
 	@Provides
-	VehicleConfig provideConfig(ConfigManager configManager) {
+	VehicleConfig provideConfig(ConfigManager configManager)
+	{
 		return configManager.getConfig(VehicleConfig.class);
 	}
 }

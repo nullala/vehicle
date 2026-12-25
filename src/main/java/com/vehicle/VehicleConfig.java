@@ -34,4 +34,14 @@ public interface VehicleConfig extends Config {
     default boolean showDebug() {
         return false;
     }
+
+    @ConfigItem(
+            keyName = "hiddenParts",
+            name = "Hidden parts",
+            description = "debug: names of car parts to hide, separated by commas. "
+                    + "only used while Show Debug is on, which also lists the names on screen"
+    )
+    default String hiddenParts() {
+        return "";
+    }
 }

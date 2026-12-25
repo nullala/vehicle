@@ -3,7 +3,7 @@ package com.vehicle.meshkit;
 import lombok.Getter;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -17,7 +17,7 @@ public class Mesh {
     @Getter
     private final List<Face> faces = new ArrayList<>();
 
-    private final Map<String, VertexGroup> groupsByName = new HashMap<>();
+    private final Map<String, VertexGroup> groupsByName = new LinkedHashMap<>();
     private VertexGroup currentGroup;
 
     public Mesh() {
@@ -38,34 +38,63 @@ public class Mesh {
         return groupsByName.get(name);
     }
 
+    public List<String> getGroupNames() {
+        List<String> names = new ArrayList<>();
+        for (VertexGroup group : groupsByName.values()) {
+            if (!group.getVertexIndices().isEmpty()) {
+                names.add(group.getGroupName());
+            }
+        }
+
+        return names;
+    }
+
     public Vector3 getVertexGroupMiddle(VertexGroup group) {
+        return getLowestCorner(group).plus(getHighestCorner(group)).multiply(0.5f);
+    }
+
+    public Vector3 getVertexGroupSize(VertexGroup group) {
+        return getHighestCorner(group).minus(getLowestCorner(group));
+    }
+
+    private Vector3 getLowestCorner(VertexGroup group) {
+        requireVertices(group);
+
+        float x = Float.MAX_VALUE;
+        float y = Float.MAX_VALUE;
+        float z = Float.MAX_VALUE;
+
+        for (int index : group.getVertexIndices()) {
+            Vector3 current = vertices.get(index);
+            x = Math.min(x, current.getX());
+            y = Math.min(y, current.getY());
+            z = Math.min(z, current.getZ());
+        }
+
+        return new Vector3(x, y, z);
+    }
+
+    private Vector3 getHighestCorner(VertexGroup group) {
+        requireVertices(group);
+
+        float x = -Float.MAX_VALUE;
+        float y = -Float.MAX_VALUE;
+        float z = -Float.MAX_VALUE;
+
+        for (int index : group.getVertexIndices()) {
+            Vector3 current = vertices.get(index);
+            x = Math.max(x, current.getX());
+            y = Math.max(y, current.getY());
+            z = Math.max(z, current.getZ());
+        }
+
+        return new Vector3(x, y, z);
+    }
+
+    private static void requireVertices(VertexGroup group) {
         if (group.getVertexIndices().isEmpty()) {
             throw new IllegalArgumentException("empty group " + group.getGroupName());
         }
-
-        float minX = Float.MAX_VALUE;
-        float maxX = -Float.MAX_VALUE;
-
-        float minY = Float.MAX_VALUE;
-        float maxY = -Float.MAX_VALUE;
-
-        float minZ = Float.MAX_VALUE;
-        float maxZ = -Float.MAX_VALUE;
-
-        for (int index : group.getVertexIndices())  {
-            Vector3 current = vertices.get(index);
-
-            minX = Math.min(minX, current.getX());
-            maxX = Math.max(maxX, current.getX());
-
-            minY = Math.min(minY, current.getY());
-            maxY = Math.max(maxY, current.getY());
-
-            minZ = Math.min(minZ, current.getZ());
-            maxZ = Math.max(maxZ, current.getZ());
-        }
-
-        return new Vector3((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
     }
 
     public void addVertex(float x, float y, float z) {
