@@ -6,6 +6,7 @@ public class CarMotion {
     private static final double TWO_PI = Math.PI * 2.0f;
     private static final double RUN_SPEED = 128 * 2 / 0.6f;
     private static final double MAX_STEER = Math.toRadians(35);
+    private static final double ROLL_SHARE_OF_SLIDE = 0.3;
     private static final double TRAVEL_FOLLOW_RATE = 2.7;
     private static final double BODY_FOLLOW_RATE = 8;
     private static final double SPEED_OF_FULL_DRIFT = RUN_SPEED / 1.3;
@@ -44,6 +45,10 @@ public class CarMotion {
     public double getSteerAngle() {
         double steer = -getAngleDiff(travelHeading, bodyYaw);
         return clamp(steer, MAX_STEER);
+    }
+
+    public double getRollAngle() {
+        return -getAngleDiff(travelHeading, bodyYaw) * ROLL_SHARE_OF_SLIDE;
     }
 
     public int getOrientation() {

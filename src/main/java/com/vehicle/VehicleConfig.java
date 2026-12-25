@@ -44,4 +44,22 @@ public interface VehicleConfig extends Config {
     default String hiddenParts() {
         return "";
     }
+
+    @ConfigItem(
+            keyName = "showAxes",
+            name = "Show axes",
+            description = "debug: draw the car's x, y and z axes, each with its grid. only used while Show Debug is on"
+    )
+    default boolean showAxes() {
+        return false;
+    }
+
+    @ConfigItem(
+            keyName = "showTilt",
+            name = "Show tilt",
+            description = "debug: draw a line for the body tilt, with the angle. only used while Show Debug is on"
+    )
+    default boolean showTilt() {
+        return false;
+    }
 }

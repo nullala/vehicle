@@ -92,7 +92,7 @@ public class VehiclePlugin extends Plugin
 
 		renderCallbackManager.register(renderCallback);
 
-		debugOverlay = new DebugOverlay(client, carMotion, config, mesh.getGroupNames());
+		debugOverlay = new DebugOverlay(client, carMotion, car, config, mesh.getGroupNames());
 		overlayManager.add(debugOverlay);
 	}
 
@@ -170,7 +170,7 @@ public class VehiclePlugin extends Plugin
 		hideDebugParts();
 
 		car.moveTo(player.getLocalLocation(), player.getWorldView().getPlane(), carMotion.getOrientation());
-		car.updateWheels(playerVelocity.getSpeed() * deltaTime, carMotion.getSteerAngle());
+		car.pose(playerVelocity.getSpeed() * deltaTime, carMotion.getSteerAngle(), carMotion.getRollAngle());
 		car.show();
 	}
 

@@ -1,8 +1,9 @@
 package com.vehicle.debug;
 
 import com.vehicle.VehicleConfig;
+import com.vehicle.car.Car;
+import com.vehicle.meshkit.Vector3;
 import com.vehicle.motion.CarMotion;
-import com.vehicle.motion.VelocityTracker;
 import net.runelite.api.Client;
 import net.runelite.api.Perspective;
 import net.runelite.api.Player;
@@ -19,16 +20,31 @@ import java.util.List;
 public class DebugOverlay extends Overlay {
     private static final Point PART_NAMES_POSITION = new Point(10, 40);
 
+    private static final int AXIS_LENGTH = 300;
+    private static final int GRID_HALF_WIDTH = 200;
+    private static final int GRID_STEP = 50;
+    private static final int TILT_LINE_HALF_LENGTH = 100;
+
+    private static final Color X_AXIS_COLOR = Color.RED;
+    private static final Color Y_AXIS_COLOR = Color.GREEN;
+    private static final Color Z_AXIS_COLOR = new Color(80, 140, 255);
+    private static final int GRID_OPACITY = 70;
+    private static final Color TILT_COLOR = Color.MAGENTA;
+
     private final Client client;
     private final CarMotion carMotion;
     private final VehicleConfig config;
     private final String partNames;
+    private final Car car;
+    private final Vector3 bodyPivot;
 
-    public DebugOverlay(Client client, CarMotion carMotion, VehicleConfig config, List<String> partNames) {
+    public DebugOverlay(Client client, CarMotion carMotion, Car car, VehicleConfig config, List<String> partNames) {
         this.client = client;
         this.carMotion = carMotion;
         this.config = config;
         this.partNames = "parts: " + String.join(", ", partNames);
+        this.car = car;
+        this.bodyPivot = car.getBodyPivot();
 
         setPosition(OverlayPosition.DYNAMIC);
         setLayer(OverlayLayer.ABOVE_SCENE);
@@ -52,7 +68,96 @@ public class DebugOverlay extends Overlay {
 
         OverlayUtil.renderTextLocation(graphics, PART_NAMES_POSITION, partNames, Color.WHITE);
 
+        if (config.showAxes()) {
+            drawGrids(graphics, player);
+            drawAxes(graphics, player);
+        }
+
+        if (config.showTilt()) {
+            drawTilt(graphics, player);
+        }
+
         return null;
+    }
+
+    private void drawGrids(Graphics2D graphics, Player player) {
+        Vector3 x = new Vector3(1, 0, 0);
+        Vector3 y = new Vector3(0, 1, 0);
+        Vector3 z = new Vector3(0, 0, 1);
+
+        graphics.setStroke(new BasicStroke(1));
+        drawGrid(graphics, player, y, z, X_AXIS_COLOR);
+        drawGrid(graphics, player, x, z, Y_AXIS_COLOR);
+        drawGrid(graphics, player, x, y, Z_AXIS_COLOR);
+    }
+
+    private void drawGrid(Graphics2D graphics, Player player, Vector3 across, Vector3 along, Color axisColor) {
+        Color color = new Color(axisColor.getRed(), axisColor.getGreen(), axisColor.getBlue(), GRID_OPACITY);
+        Vector3 halfAcross = across.multiply(GRID_HALF_WIDTH);
+        Vector3 halfAlong = along.multiply(GRID_HALF_WIDTH);
+
+        for (int offset = -GRID_HALF_WIDTH; offset <= GRID_HALF_WIDTH; offset += GRID_STEP) {
+            Vector3 onAcross = bodyPivot.plus(across.multiply(offset));
+            drawCarLine(graphics, player, color, onAcross.minus(halfAlong), onAcross.plus(halfAlong));
+
+            Vector3 onAlong = bodyPivot.plus(along.multiply(offset));
+            drawCarLine(graphics, player, color, onAlong.minus(halfAcross), onAlong.plus(halfAcross));
+        }
+    }
+
+    private void drawAxes(Graphics2D graphics, Player player) {
+        graphics.setStroke(new BasicStroke(3));
+
+        drawAxis(graphics, player, new Vector3(AXIS_LENGTH, 0, 0), X_AXIS_COLOR, "x");
+        drawAxis(graphics, player, new Vector3(0, AXIS_LENGTH, 0), Y_AXIS_COLOR, "y");
+        drawAxis(graphics, player, new Vector3(0, 0, AXIS_LENGTH), Z_AXIS_COLOR, "z");
+    }
+
+    private void drawAxis(Graphics2D graphics, Player player, Vector3 direction, Color color, String name) {
+        Vector3 end = bodyPivot.plus(direction);
+        drawCarLine(graphics, player, color, bodyPivot, end);
+        drawCarText(graphics, player, color, end, name);
+    }
+
+    private void drawTilt(Graphics2D graphics, Player player) {
+        double roll = car.getBodyRoll();
+        Vector3 tilted = new Vector3(TILT_LINE_HALF_LENGTH, 0, 0).rotateZ(roll);
+
+        graphics.setStroke(new BasicStroke(3));
+        drawCarLine(graphics, player, TILT_COLOR, bodyPivot.minus(tilted), bodyPivot.plus(tilted));
+        drawCarText(graphics, player, TILT_COLOR, bodyPivot.plus(tilted),
+                String.format("roll %.1f\u00b0", Math.toDegrees(roll)));
+    }
+
+    private void drawCarLine(Graphics2D graphics, Player player, Color color, Vector3 from, Vector3 to) {
+        Point start = carToCanvas(player, from);
+        Point end = carToCanvas(player, to);
+        if (start == null || end == null) {
+            return;
+        }
+
+        graphics.setColor(color);
+        graphics.drawLine(start.getX(), start.getY(), end.getX(), end.getY());
+    }
+
+    private void drawCarText(Graphics2D graphics, Player player, Color color, Vector3 position, String text) {
+        Point point = carToCanvas(player, position);
+        if (point != null) {
+            OverlayUtil.renderTextLocation(graphics, point, text, color);
+        }
+    }
+
+    private Point carToCanvas(Player player, Vector3 position) {
+        double yaw = carMotion.getBodyYaw();
+        double cos = Math.cos(yaw);
+        double sin = Math.sin(yaw);
+
+        LocalPoint car = player.getLocalLocation();
+        int x = car.getX() + (int) Math.round(position.getX() * cos + position.getZ() * sin);
+        int y = car.getY() + (int) Math.round(position.getZ() * cos - position.getX() * sin);
+        LocalPoint ground = new LocalPoint(x, y, player.getWorldView());
+
+        return Perspective.localToCanvas(client, ground, player.getWorldView().getPlane(), Math.round(position.getY()));
     }
 
     private void drawDirection(Graphics2D graphics, Player player, double angle, Color color, int length) {

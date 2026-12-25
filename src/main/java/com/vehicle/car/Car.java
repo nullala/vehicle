@@ -25,6 +25,8 @@ public class Car {
     private final Wheel rearLeftWheel;
     private final Wheel rearRightWheel;
 
+    private final Body body;
+
     private double spinAngle;
 
     private Set<String> hiddenGroups = Set.of();
@@ -37,6 +39,23 @@ public class Car {
 
         this.rearLeftWheel = new Wheel(mesh, mesh.getGroup("wheel_rl"));
         this.rearRightWheel = new Wheel(mesh, mesh.getGroup("wheel_rr"));
+
+        VertexGroup shell = mesh.getGroup("body");
+        this.body = new Body(
+                mesh,
+                mesh.getVertexGroupMiddle(shell),
+                shell,
+                mesh.getGroup("headlight"),
+                mesh.getGroup("steering_wheel")
+        );
+    }
+
+    public Vector3 getBodyPivot() {
+        return body.getPivot();
+    }
+
+    public double getBodyRoll() {
+        return body.getRollRadians();
     }
 
     public boolean isBuilt() {
@@ -71,7 +90,7 @@ public class Car {
     }
 
     private PoseLimits getPoseLimits() {
-        PoseLimits limits = PoseLimits.getPoseLimitsAroundMesh(mesh, 0);
+        PoseLimits limits = PoseLimits.getPoseLimitsAroundMesh(mesh, body.getFurthestMoveFromRest());
         for (Wheel wheel : new Wheel[]{frontLeftWheel, frontRightWheel, rearLeftWheel, rearRightWheel}) {
             limits = limits.withRoomForSphere(wheel.getMiddle(), wheel.getReach());
         }
@@ -101,7 +120,7 @@ public class Car {
         }
     }
 
-    public void updateWheels(double distance, double steerRadians) {
+    public void pose(double distance, double steerRadians, double rollRadians) {
         if (isBuilt()) {
             spinAngle -= distance / rearLeftWheel.getRadius();
             spinAngle %= TWO_PI;
@@ -110,6 +129,8 @@ public class Car {
             frontRightWheel.pose(meshModel, spinAngle, steerRadians);
             rearLeftWheel.pose(meshModel, spinAngle, 0);
             rearRightWheel.pose(meshModel, spinAngle, 0);
+
+            body.tilt(meshModel, rollRadians);
 
             hideGroups();
         }
