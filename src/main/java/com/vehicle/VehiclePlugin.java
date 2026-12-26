@@ -31,6 +31,7 @@ import net.runelite.client.callback.RenderCallback;
 import net.runelite.client.callback.RenderCallbackManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -62,6 +63,9 @@ public class VehiclePlugin extends Plugin {
 
     @Inject
     private VehicleConfig config;
+
+    @Inject
+    private VehicleUpdates updates;
 
     private final VelocityTracker playerVelocityTracker = new VelocityTracker();
     private final CarMotion carMotion = new CarMotion();
@@ -101,10 +105,12 @@ public class VehiclePlugin extends Plugin {
 
         debugOverlay = new DebugOverlay(client, carMotion, car, config);
         overlayManager.add(debugOverlay);
+        updates.setEnabled(config.checkForUpdates());
     }
 
     @Override
     protected void shutDown() {
+        updates.setEnabled(false);
         renderCallbackManager.unregister(renderCallback);
         overlayManager.remove(debugOverlay);
 
@@ -120,6 +126,13 @@ public class VehiclePlugin extends Plugin {
                 oldPlayerCopyDisplay.hide();
             }
         });
+    }
+
+    @Subscribe
+    public void onConfigChanged(ConfigChanged event) {
+        if (VehicleConfig.GROUP.equals(event.getGroup()) && VehicleConfig.UPDATE_CHECK.equals(event.getKey())) {
+            updates.setEnabled(config.checkForUpdates());
+        }
     }
 
     @Subscribe

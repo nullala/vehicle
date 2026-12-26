@@ -199,6 +199,7 @@ internal static class InstallerTests
             Repair(Path.Combine(testRoot.FullName, "Repair"));
             Recovery(Path.Combine(testRoot.FullName, "Recovery"));
             Refusals(Path.Combine(testRoot.FullName, "Refusals"));
+            UpdateTests.Run(Path.Combine(testRoot.FullName, "Updates"), setup);
         }
         finally
         {

@@ -3,8 +3,10 @@ def compiler = new File(System.getenv('SystemRoot') ?: 'C:/Windows', 'Microsoft.
 def setup = layout.buildDirectory.file('distributions/Vehicle-Setup.exe')
 def tests = layout.buildDirectory.file('installer-test/InstallerTests.exe')
 def versionFile = layout.buildDirectory.file('installer-test/SetupVersion.cs')
+def key = file('installer/release-public.xml')
 def sources = fileTree('installer') { include '*.cs' }
 def compileOptions = ['/nologo', '/optimize+', '/warnaserror+', '/reference:System.Web.Extensions.dll',
+                      '/reference:System.Net.Http.dll', "/resource:${key},release-public.xml",
                       '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll']
 
 tasks.register('setupVersion') {
@@ -19,7 +21,7 @@ tasks.register('windowsInstaller', Exec) {
 	group = 'build'
 	dependsOn 'agentSmoke', 'setupVersion'
 	def agent = tasks.agentJar.archiveFile
-	inputs.files(sources, agent, versionFile, 'installer/Vehicle.manifest')
+	inputs.files(sources, agent, key, versionFile, 'installer/Vehicle.manifest')
 	outputs.file(setup)
 	doFirst {
 		if (!compiler.isFile()) throw new GradleException('Build the Windows installer on Windows with .NET Framework 4.x.')

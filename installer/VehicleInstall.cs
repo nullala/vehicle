@@ -182,7 +182,19 @@ internal sealed class VehicleInstall
         }
     }
 
-    private void InstallFiles(Assembly setup, bool replaceAgent, Action publishSettings)
+    // Downloaded releases never create a new installation or rewrite launcher preferences.
+    internal void ApplyUpdate(Assembly newer)
+    {
+        CheckLauncher();
+        var args = Arguments(ReadSettings());
+        CheckOwnership(args);
+        if (!File.Exists(Backup) || !File.Exists(Manager) || !File.Exists(Agent) || !args.Any(IsVehicle))
+            throw new IOException("Vehicle is no longer installed correctly. Run setup to repair it first.");
+        ValidateBackup();
+        InstallFiles(newer, true);
+    }
+
+    private void InstallFiles(Assembly setup, bool replaceAgent, Action publishSettings = null)
     {
         byte[] payload = Payload(setup);
         bool sameManager = String.Equals(setup.Location, Manager, StringComparison.OrdinalIgnoreCase);
@@ -193,6 +205,7 @@ internal sealed class VehicleInstall
         try
         {
             Write(Agent, payload, oldAgent != null);
+            if (publishSettings == null) return;
             try { publishSettings(); }
             catch
             {
@@ -272,6 +285,7 @@ internal sealed class VehicleInstall
         if (!hasBackup && !File.Exists(Manager)) return false;
         // Stop referencing the agent before deleting it, even if interrupted.
         File.Delete(Agent);
+        ReleaseUpdate.ClearStaging(this);
         bool runningHere = String.Equals(Assembly.GetEntryAssembly().Location, Manager, StringComparison.OrdinalIgnoreCase);
         if (!runningHere) File.Delete(Manager);
         File.Delete(Backup);

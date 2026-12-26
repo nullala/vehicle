@@ -7,8 +7,11 @@ import net.runelite.client.config.ConfigSection;
 import net.runelite.client.config.Range;
 import net.runelite.client.config.Units;
 
-@ConfigGroup("vehicleplugin")
+@ConfigGroup(VehicleConfig.GROUP)
 public interface VehicleConfig extends Config {
+    String GROUP = "vehicleplugin";
+    String UPDATE_CHECK = "checkForUpdates";
+
     @Range(max = 200)
     @Units(Units.PERCENT)
     @ConfigItem(
@@ -33,10 +36,20 @@ public interface VehicleConfig extends Config {
         return 42;
     }
 
+    @ConfigItem(
+            keyName = UPDATE_CHECK,
+            position = 2,
+            name = "Check for updates",
+            description = "Check GitHub on startup for a newer Vehicle release. Updates require your approval."
+    )
+    default boolean checkForUpdates() {
+        return true;
+    }
+
     @ConfigSection(
             name = "Debug",
             description = "Inspect the car model and its movement.",
-            position = 2,
+            position = 3,
             closedByDefault = true
     )
     String DEBUG_SECTION = "debug";

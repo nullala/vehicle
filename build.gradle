@@ -44,7 +44,12 @@ dependencies {
 }
 
 group = 'com.vehicle'
-version = '1.0.0'
+def tag = providers.gradleProperty('releaseTag').getOrElse('v1.1.0')
+if (!(tag ==~ /v(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}/) ||
+		tag.substring(1).tokenize('.').any { it.toInteger() > 65534 }) {
+	throw new GradleException('Expected a release tag such as v1.1.0 with components below 65535.')
+}
+version = tag.substring(1)
 
 tasks.withType(JavaCompile).configureEach {
 	options.encoding = 'UTF-8'

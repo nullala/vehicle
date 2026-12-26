@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
@@ -16,24 +17,53 @@ internal sealed class Setup : Form
     private static readonly Color Accent = Color.FromArgb(179, 47, 33);
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try
         {
+            int pid = 0;
+            if (args.Length != 0)
+            {
+                if (args.Length != 3 || (args[0] != "--update-on-exit" && args[0] != ReleaseUpdate.FinishOption) ||
+                    !Int32.TryParse(args[1], out pid) || pid <= 0)
+                    throw new InvalidDataException("Open Vehicle Setup directly.");
+                ReleaseUpdate.ParseTag(args[2]);
+                if (args[0] == ReleaseUpdate.FinishOption) WaitForPreviousSetup(pid);
+            }
+
             bool first;
             using (var mutex = new Mutex(true, @"Local\Vehicle.RuneLite.Setup", out first))
             {
                 if (!first) throw new IOException("Vehicle Setup is already open.");
                 var install = new VehicleInstall(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
-                Application.Run(new Setup(install));
+                if (args.Length == 0)
+                    Application.Run(new Setup(install));
+                else if (args[0] == "--update-on-exit")
+                    Application.Run(new UpdateWindow(install, pid, args[2]));
+                else
+                {
+                    ReleaseUpdate.Finish(install, args[2]);
+                    MessageBox.Show("Vehicle " + args[2] + " is ready. You can reopen RuneLite.", "Vehicle updated");
+                }
             }
         }
         catch (Exception error) { ShowError(error); }
     }
 
-    private static void ShowError(Exception error)
+    // The installed copy must exit before its replacement can take the mutex and replace it.
+    private static void WaitForPreviousSetup(int pid)
+    {
+        Process previous;
+        try { previous = Process.GetProcessById(pid); }
+        catch (ArgumentException) { return; }
+
+        using (previous)
+            if (!previous.WaitForExit(15000)) throw new IOException("Vehicle Setup is still open.");
+    }
+
+    internal static void ShowError(Exception error)
     {
         MessageBox.Show(error.Message, "Vehicle Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
@@ -64,7 +94,7 @@ internal sealed class Setup : Form
         LabelAt(this, installed ? "Manage Vehicle" : "Install for this Windows account", 24, 110, 504, 32, 13, Ink, true);
         LabelAt(this, "Close RuneLite first. Setup backs up the launcher settings, switches to JVM mode and loads a Java agent on every RuneLite launch.", 25, 150, 504, 55, 10, Muted, false);
         LabelAt(this, "This method is outside the Plugin Hub. Account safety is unverified. Removing the agent file by hand can stop RuneLite from opening.", 25, 207, 504, 62, 10, Accent, false);
-        LabelAt(this, "Run setup again to repair or uninstall Vehicle.", 25, 269, 504, 27, 10, Ink, false);
+        LabelAt(this, "Vehicle checks GitHub at startup. You choose when to update.", 25, 269, 504, 27, 10, Ink, false);
 
         var detail = new LinkLabel {
             Text = "View files and launcher changes", LinkColor = Color.FromArgb(19, 79, 140),

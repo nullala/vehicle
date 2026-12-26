@@ -12,6 +12,10 @@ import net.runelite.client.externalplugins.ExternalPluginManager;
 /** Runs in a fresh JVM with the packaged agent, without starting RuneLite or logging in. */
 public final class AgentSmoke {
     public static void main(String[] args) throws Exception {
+        String version = System.getProperty(VehicleRelease.VERSION_PROPERTY);
+        if (version == null || !version.equals(VehiclePlugin.class.getPackage().getImplementationVersion())) {
+            throw new AssertionError("The packaged Vehicle version was not available for update checks");
+        }
         // RuneLite has no getter for this list. Read it only in this isolated test process.
         Field builtins = ExternalPluginManager.class.getDeclaredField("builtinExternals");
         builtins.setAccessible(true);

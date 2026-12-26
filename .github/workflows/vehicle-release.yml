@@ -1,0 +1,108 @@
+name: Release Vehicle
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.repository == 'nullala/vehicle'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build and test the tagged installer
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw 'Expected a stable vX.Y.Z tag.'
+          }
+          New-Item -ItemType Directory -Path release | Out-Null
+          Copy-Item -LiteralPath installer/release-public.xml -Destination release
+          ./gradlew.bat test testWindowsInstaller "-PreleaseTag=$env:GITHUB_REF_NAME"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath build/distributions/Vehicle-Setup.exe -Destination release
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vehicle-installer
+          path: |
+            release/Vehicle-Setup.exe
+            release/release-public.xml
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      # Keep the signing key away from Gradle, tests and the installer itself.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: release
+      - name: Validate installer identity and sign its exact bytes
+        shell: pwsh
+        env:
+          VEHICLE_RELEASE_KEY: ${{ secrets.VEHICLE_RELEASE_KEY }}
+        run: |
+          $exe = (Resolve-Path -LiteralPath release/Vehicle-Setup.exe).Path
+          $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+          $version = [Version]::Parse($info.FileVersion)
+          if ($info.ProductName -cne 'Vehicle for RuneLite' -or $version.Revision -gt 0 -or
+              "v$($version.ToString(3))" -cne $env:GITHUB_REF_NAME) {
+            throw 'The installer product or file version does not match the release.'
+          }
+          if (-not $env:VEHICLE_RELEASE_KEY) { throw 'Configure the VEHICLE_RELEASE_KEY Actions secret.' }
+          [xml]$public = Get-Content -Raw -LiteralPath release/release-public.xml
+          $parameters = [Security.Cryptography.RSAParameters]::new()
+          $parameters.Modulus = [Convert]::FromBase64String($public.RSAKeyValue.Modulus)
+          $parameters.Exponent = [Convert]::FromBase64String($public.RSAKeyValue.Exponent)
+
+          $der = [Convert]::FromBase64String($env:VEHICLE_RELEASE_KEY)
+          try {
+            $key = [Security.Cryptography.CngKey]::Import($der, [Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob)
+          } finally {
+            [Array]::Clear($der, 0, $der.Length)
+          }
+
+          $signer = [Security.Cryptography.RSACng]::new($key)
+          $verifier = [Security.Cryptography.RSA]::Create()
+          try {
+            $verifier.ImportParameters($parameters)
+            $data = [IO.File]::ReadAllBytes($exe)
+            $hash = [Security.Cryptography.HashAlgorithmName]::SHA256
+            $padding = [Security.Cryptography.RSASignaturePadding]::Pkcs1
+            $signature = $signer.SignData($data, $hash, $padding)
+            if (-not $verifier.VerifyData($data, $signature, $hash, $padding)) {
+              throw 'The signing key does not match installer/release-public.xml.'
+            }
+            [IO.File]::WriteAllBytes("$exe.sig", $signature)
+          } finally {
+            $verifier.Dispose()
+            $signer.Dispose()
+            $key.Dispose()
+          }
+      - name: Publish the installer and detached signature
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" release/Vehicle-Setup.exe release/Vehicle-Setup.exe.sig `
+            --repo "$env:GITHUB_REPOSITORY" --verify-tag --title "Vehicle $env:GITHUB_REF_NAME" --generate-notes
