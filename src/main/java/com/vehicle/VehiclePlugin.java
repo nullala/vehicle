@@ -5,8 +5,10 @@ import com.vehicle.car.Car;
 import com.vehicle.debug.DebugOverlay;
 import com.vehicle.meshkit.Mesh;
 import com.vehicle.meshkit.ObjParser;
+import com.vehicle.meshkit.SceneObject;
 import com.vehicle.motion.CarMotion;
 import com.vehicle.motion.VelocityTracker;
+import com.vehicle.skeleton.PlayerCopy;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,6 +21,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Player;
+import net.runelite.api.Model;
 import net.runelite.api.Renderable;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.events.BeforeRender;
@@ -76,6 +79,10 @@ public class VehiclePlugin extends Plugin
 	private Car car;
 	private DebugOverlay debugOverlay;
 
+	private PlayerCopy playerCopy;
+	private boolean playerCopyFailed;
+	private SceneObject playerCopyObject;
+
 	private boolean isCarShown = false;
 	private long nanosAtLastFrame;
 	private int ticksSinceLog;
@@ -87,6 +94,9 @@ public class VehiclePlugin extends Plugin
 		Mesh mesh = ObjParser.parse(readResource("ae86.obj"), readResource("ae86.mtl"), GAME_UNITS_PER_METRE);
 
 		car = new Car(mesh);
+		playerCopy = null;
+		playerCopyFailed = false;
+		playerCopyObject = null;
 		hiddenPartsText = "";
 		nanosAtLastFrame = System.nanoTime();
 
@@ -106,6 +116,11 @@ public class VehiclePlugin extends Plugin
 
 		Car oldCar = car;
 		clientThread.invoke(oldCar::hide);
+
+		SceneObject oldCopy = playerCopyObject;
+		if (oldCopy != null) {
+			clientThread.invoke(oldCopy::hide);
+		}
 	}
 
 	@Subscribe
@@ -137,6 +152,15 @@ public class VehiclePlugin extends Plugin
 		{
 			ticksSinceLog = 0;
 			log.debug("x {} y {} speed {}", position.getX(), position.getY(), playerVelocity.getSpeed());
+
+			Model model = player.getModel();
+			if (model != null) {
+				int[] textureCorners = model.getTexIndices1();
+				log.debug("player model: {} vertices, {} faces, x array length {}, texture face array length {}, priorities {}, bias {}",
+						model.getVerticesCount(), model.getFaceCount(), model.getVerticesX().length,
+						textureCorners == null ? 0 : textureCorners.length,
+						model.getFaceRenderPriorities() != null, model.getFaceBias() != null);
+			}
 		}
 	}
 
@@ -152,6 +176,55 @@ public class VehiclePlugin extends Plugin
 
 		driveCar(player);
 		isCarShown = true;
+
+		buildPlayerCopy();
+		showPlayerCopy(player);
+	}
+
+	private void buildPlayerCopy()
+	{
+		if (playerCopy != null || playerCopyFailed)
+		{
+			return;
+		}
+
+		try
+		{
+			playerCopy = PlayerCopy.create(client);
+		}
+		catch (IllegalStateException e)
+		{
+			log.warn("failed to create player copy", e);
+			playerCopyFailed = true;
+			return;
+		}
+
+		if (playerCopy != null)
+		{
+			playerCopyObject = new SceneObject(client, playerCopy.getModel());
+
+			log.debug("player copy: room for {} vertices, {} faces, {} texture faces, priorities {}, bias {}",
+				playerCopy.getVertexCapacity(), playerCopy.getFaceCapacity(), playerCopy.getTextureFaceCapacity(),
+				playerCopy.hasFacePriorities(), playerCopy.hasFaceBias());
+		}
+	}
+
+	private void showPlayerCopy(Player player) {
+		Model playerModel = player.getModel();
+		if (playerCopy == null || playerModel == null) {
+			return;
+		}
+
+		playerCopy.copyFacesOf(playerModel);
+		playerCopy.copyVerticesOf(playerModel);
+
+		LocalPoint position = player.getLocalLocation();
+		LocalPoint beside = new LocalPoint(position.getX() + 128, position.getY(), player.getWorldView());
+
+		playerCopyObject.moveTo(beside, player.getWorldView().getPlane(), player.getCurrentOrientation());
+
+		playerCopyObject.raise(player.getAnimationHeightOffset());
+		playerCopyObject.show();
 	}
 
 	private void driveCar(Player player)

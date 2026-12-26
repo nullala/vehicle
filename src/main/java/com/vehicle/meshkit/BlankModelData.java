@@ -3,12 +3,16 @@ package com.vehicle.meshkit;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.ModelData;
+import net.runelite.api.gameval.ItemID;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
 
 @Slf4j
 public class BlankModelData {
+
+    private static final int TEXTURED_ITEM = ItemID.INFERNAL_CAPE;
+    private static final int TEXTURED_DONORS = 9;
 
     private static final int ONE_TRIANGLE_MODEL = 823;
     private static final int DISTANCE_BETWEEN_COPIES = 4096;
@@ -18,19 +22,23 @@ public class BlankModelData {
     }
 
     @Nullable
-    public static ModelData getModelDataWithEnoughRoom(Client client, int vertexCount, int faceCount, boolean withTransparency) {
+    public static ModelData getModelDataWithEnoughRoom(Client client, int vertexCount, int faceCount,boolean withTransparency) {
+        return getModelDataWithEnoughRoom(client, vertexCount, faceCount, withTransparency, false);
+    }
+
+    @Nullable
+    public static ModelData getModelDataWithEnoughRoom(Client client, int vertexCount, int faceCount, boolean withTransparency, boolean withTextures) {
         ModelData donor = client.loadModelData(ONE_TRIANGLE_MODEL);
         if (donor == null) {
             return null;
         }
 
-        // merging joins vertices that are at the same position. every copy has 3 vertices, so without sharing
-        // the model ends up with 3 vertices per face, which is way over what the gpu plugin can draw.
-        // so the copies take their positions from a pool of exactly as many points as we need vertices
         int points = Math.max(vertexCount, 3);
         int copies = Math.max(faceCount, (points + 2) / 3);
-        ModelData[] donors = new ModelData[copies];
-        for (int i = 0; i < donors.length; i++) {
+
+        int texturedDonors = withTextures ? TEXTURED_DONORS : 0;
+        ModelData[] donors = new ModelData[copies + texturedDonors];
+        for (int i = 0; i < copies; i++) {
             ModelData data = donor.shallowCopy().cloneVertices();
             for (int corner = 0; corner < 3; corner++) {
                 int point = (i * 3 + corner) % points;
@@ -39,6 +47,15 @@ public class BlankModelData {
                 data.getVerticesZ()[corner] = 0;
             }
             donors[i] = data;
+        }
+
+        for (int i = 0; i < texturedDonors; i++) {
+            ModelData textured = loadTexturedDonor(client);
+            if (textured == null) {
+                return null;
+            }
+
+            donors[copies + i] = textured;
         }
 
         ModelData merged = client.mergeModels(donors);
@@ -54,6 +71,22 @@ public class BlankModelData {
         return merged;
     }
 
+    @Nullable
+    private static ModelData loadTexturedDonor(Client client) {
+        int modelId = client.getItemDefinition(TEXTURED_ITEM).getInventoryModel();
+        ModelData donor = client.loadModelData(modelId);
+        if (donor == null) {
+            return null;
+        }
+
+        ModelData data = donor.shallowCopy().cloneVertices();
+        Arrays.fill(data.getVerticesX(), 0);
+        Arrays.fill(data.getVerticesY(), -DISTANCE_BETWEEN_COPIES);
+        Arrays.fill(data.getVerticesZ(), 0);
+
+        return data;
+    }
+
     private static void wipe(ModelData data, boolean withTransparency) {
         data.cloneTransparencies(withTransparency);
         if (data.getFaceTransparencies() != null) {
@@ -66,6 +99,10 @@ public class BlankModelData {
         Arrays.fill(data.getFaceIndices1(), 0);
         Arrays.fill(data.getFaceIndices2(), 0);
         Arrays.fill(data.getFaceIndices3(), 0);
+
+        if (data.getFaceTextures() != null) {
+            Arrays.fill(data.getFaceTextures(), (short) -1);
+        }
     }
 
 }
