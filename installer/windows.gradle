@@ -1,0 +1,46 @@
+// Use the .NET Framework shipped with Windows. No separate runtime for the user to install.
+def compiler = new File(System.getenv('SystemRoot') ?: 'C:/Windows', 'Microsoft.NET/Framework/v4.0.30319/csc.exe')
+def setup = layout.buildDirectory.file('distributions/Vehicle-Setup.exe')
+def tests = layout.buildDirectory.file('installer-test/InstallerTests.exe')
+def versionFile = layout.buildDirectory.file('installer-test/SetupVersion.cs')
+def sources = fileTree('installer') { include '*.cs' }
+def compileOptions = ['/nologo', '/optimize+', '/warnaserror+', '/reference:System.Web.Extensions.dll',
+                      '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll']
+
+tasks.register('setupVersion') {
+	inputs.property('vehicleVersion', project.version.toString())
+	outputs.file(versionFile)
+	doLast {
+		versionFile.get().asFile.text = "[assembly: System.Reflection.AssemblyVersion(\"${project.version}.0\")]\n"
+	}
+}
+
+tasks.register('windowsInstaller', Exec) {
+	group = 'build'
+	dependsOn 'agentSmoke', 'setupVersion'
+	def agent = tasks.agentJar.archiveFile
+	inputs.files(sources, agent, versionFile, 'installer/Vehicle.manifest')
+	outputs.file(setup)
+	doFirst {
+		if (!compiler.isFile()) throw new GradleException('Build the Windows installer on Windows with .NET Framework 4.x.')
+		setup.get().asFile.parentFile.mkdirs()
+		commandLine([compiler] + compileOptions + ['/target:winexe', '/win32manifest:' + file('installer/Vehicle.manifest'),
+				"/out:${setup.get().asFile}", "/resource:${agent.get().asFile},vehicle-agent.jar",
+				versionFile.get().asFile] + sources.files)
+	}
+}
+
+apply from: 'installer/probe.gradle'
+
+tasks.register('testWindowsInstaller', Exec) {
+	group = 'verification'
+	dependsOn 'windowsInstaller'
+	doFirst {
+		tests.get().asFile.parentFile.mkdirs()
+		commandLine([compiler] + compileOptions + ['/target:exe', '/main:InstallerTests',
+				"/out:${tests.get().asFile}", versionFile.get().asFile] + sources.files + fileTree('installer/test') { include '*.cs' }.files)
+	}
+	doLast {
+		project.exec { commandLine tests.get().asFile, setup.get().asFile, tasks.agentJar.archiveFile.get().asFile }
+	}
+}

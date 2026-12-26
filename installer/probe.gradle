@@ -1,0 +1,31 @@
+// Optional local verification against the installed launcher, using only the C# test fixture.
+def runeLite = new File(System.getenv('LOCALAPPDATA') ?: '', 'RuneLite')
+def launcher = new File(runeLite, 'RuneLite.jar')
+def javaExe = new File(runeLite, 'jre/bin/java.exe')
+def fixture = layout.buildDirectory.dir('installer-test/Local AppData/RuneLite')
+def probeClasses = layout.buildDirectory.dir('agent-smoke/probe-classes')
+def compileProbe = tasks.register('compileLauncherSettingsProbe', JavaCompile) {
+	source 'installer/test/LauncherSettingsProbe.java'
+	classpath = files(launcher)
+	destinationDirectory.set(probeClasses)
+	doFirst {
+		if (!launcher.isFile() || !javaExe.isFile()) {
+			throw new GradleException('Install RuneLite in %LOCALAPPDATA%\\RuneLite to run this optional test.')
+		}
+	}
+}
+
+tasks.register('verifyInstalledLauncher', Exec) {
+	group = 'verification'
+	description = 'Check test installer settings with the installed RuneLite launcher parser and bundled Java.'
+	dependsOn 'testWindowsInstaller', compileProbe, 'agentSmokeClasses'
+	def probeClasspath = files(probeClasses, launcher)
+	def smokeClasspath = sourceSets.agentSmoke.runtimeClasspath
+	doFirst {
+		def home = fixture.get().asFile
+		workingDir home
+		setEnvironment([SystemRoot: System.getenv('SystemRoot'), TEMP: home.absolutePath, TMP: home.absolutePath])
+		commandLine javaExe, "-Duser.home=${home}", '-Djava.awt.headless=true', '-cp', probeClasspath.asPath,
+				'net.runelite.launcher.LauncherSettingsProbe', smokeClasspath.asPath
+	}
+}

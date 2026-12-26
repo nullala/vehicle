@@ -14,10 +14,16 @@ repositories {
 }
 
 def runeLiteVersion = 'latest.release'
+def runeLiteClient = "net.runelite:client:${runeLiteVersion}"
 def pluginMainClass = 'com.vehicle.VehiclePluginTest'
 
+sourceSets {
+	agent
+	agentSmoke
+}
+
 dependencies {
-	compileOnly group: 'net.runelite', name:'client', version: runeLiteVersion
+	compileOnly runeLiteClient
 
 	compileOnly 'org.projectlombok:lombok:1.18.30'
 	annotationProcessor 'org.projectlombok:lombok:1.18.30'
@@ -26,8 +32,15 @@ dependencies {
 	testAnnotationProcessor 'org.projectlombok:lombok:1.18.30'
 
 	testImplementation 'junit:junit:4.12'
-	testImplementation group: 'net.runelite', name:'client', version: runeLiteVersion
+	testImplementation runeLiteClient
 	testImplementation group: 'net.runelite', name:'jshell', version: runeLiteVersion
+
+	agentCompileOnly sourceSets.main.output
+	agentCompileOnly runeLiteClient
+
+	// The smoke test must load Vehicle from the packaged agent at runtime.
+	agentSmokeCompileOnly sourceSets.main.output
+	agentSmokeImplementation runeLiteClient
 }
 
 group = 'com.vehicle'
@@ -45,6 +58,30 @@ tasks.register('run', JavaExec) {
 	jvmArgs "-ea"
 	args "--developer-mode", "--debug"
 }
+
+def agentJar = tasks.register('agentJar', Jar) {
+	manifest {
+		attributes('Premain-Class': 'com.vehicle.LauncherAgent', 'Implementation-Version': project.version)
+	}
+
+	from sourceSets.main.output, sourceSets.agent.output
+
+	group = BasePlugin.BUILD_GROUP
+	archiveFileName.set("${rootProject.name}-agent.jar")
+}
+
+tasks.register('agentSmoke', JavaExec) {
+	dependsOn agentJar
+	group = 'verification'
+	classpath = sourceSets.agentSmoke.runtimeClasspath
+	mainClass = 'com.vehicle.AgentSmoke'
+	systemProperty 'java.awt.headless', 'true'
+	systemProperty 'user.home', layout.buildDirectory.dir('agent-smoke/home').get().asFile.absolutePath
+	jvmArgs '-ea:net.runelite.client.externalplugins.ExternalPluginManager',
+			"-javaagent:${agentJar.get().archiveFile.get().asFile.absolutePath}"
+}
+
+apply from: 'installer/windows.gradle'
 
 tasks.register('shadowJar', Jar) {
 	dependsOn configurations.testRuntimeClasspath

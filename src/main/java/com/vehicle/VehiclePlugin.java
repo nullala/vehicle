@@ -38,6 +38,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 @Slf4j
 @PluginDescriptor(
         name = "Vehicle",
+        loadInSafeMode = false,
         description = "turns your character into AE86",
         tags = {"car", "ae86", "drift"}
 )
