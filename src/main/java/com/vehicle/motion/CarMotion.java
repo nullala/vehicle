@@ -1,98 +1,93 @@
 package com.vehicle.motion;
 
+import static com.vehicle.motion.MotionMath.clamp;
+import static com.vehicle.motion.MotionMath.getShortestAngleBetween;
+import static com.vehicle.motion.MotionMath.lerp;
+
 import lombok.Getter;
+import net.runelite.api.Perspective;
 
 public class CarMotion {
-    private static final double TWO_PI = Math.PI * 2.0f;
-    private static final double RUN_SPEED = 128 * 2 / 0.6f;
-    private static final double MAX_STEER = Math.toRadians(35);
-    private static final double ROLL_SHARE_OF_SLIDE = 0.3;
-    private static final double TRAVEL_FOLLOW_RATE = 2.7;
-    private static final double YAW_FOLLOW_RATE = 8;
-    private static final double SPEED_OF_FULL_DRIFT = RUN_SPEED / 1.3;
-    private static final double PITCH_PER_ACCELERATION = 0.00006;
+    private static final int TILES_PER_GAME_TICK_WHEN_RUNNING = 2;
+    private static final float SECONDS_PER_GAME_TICK = 0.6f;
+    private static final double RUN_SPEED = TILES_PER_GAME_TICK_WHEN_RUNNING * Perspective.LOCAL_TILE_SIZE / SECONDS_PER_GAME_TICK;
+    private static final double FULL_DRIFT_SPEED = RUN_SPEED / 1.3;
+
+    private static final double TRAVEL_HEADING_FOLLOW_RATE = 2.7;
+    private static final double CAR_HEADING_FOLLOW_RATE = 8;
     private static final double PITCH_FOLLOW_RATE = 5;
 
-    private static final int GAME_ANGLE_UNITS_PER_TURN = 2048;
-    private static final int GAME_ANGLE_MASK = GAME_ANGLE_UNITS_PER_TURN - 1;
+    private static final double MAX_STEER_ANGLE = Math.toRadians(35);
+    private static final double ROLL_ANGLE_PER_SLIDE_ANGLE = 0.3;
+    private static final double PITCH_ANGLE_PER_ACCELERATION = 0.00006;
+
+    private static final int ORIENTATION_UNITS_PER_TURN = 2048;
 
     @Getter
-    private double target;
+    private double playerHeading;
     @Getter
     private double travelHeading;
     @Getter
-    private double bodyYaw;
+    private double carHeading;
     @Getter
     private double pitchAngle;
 
-    private double prevSpeed;
+    public void update(double deltaTime, VelocityTracker playerVelocityTracker, double driftAmount, double maxDriftAngle) {
+        updateHeadings(deltaTime, playerVelocityTracker, driftAmount, maxDriftAngle);
 
-    public void update(double deltaTime, VelocityTracker playerVelocity, double driftAmount, double maxDriftAngle) {
-        if (deltaTime > 0) {
-            double acceleration = (playerVelocity.getSpeed() - prevSpeed) / deltaTime;
-            double targetPitch = -acceleration * PITCH_PER_ACCELERATION;
-
-            pitchAngle += (targetPitch - pitchAngle) * (1 - Math.exp(-deltaTime * PITCH_FOLLOW_RATE));
-        }
-
-        prevSpeed = playerVelocity.getSpeed();
-
-        boolean moving = playerVelocity.isMoving();
-
-        if (moving) {
-            target = playerVelocity.getHeading();
-        }
-
-        travelHeading += getAngleDiff(target, travelHeading) * (1 - Math.exp(-deltaTime * TRAVEL_FOLLOW_RATE));
-
-        double behind = getAngleDiff(target, travelHeading);
-        double driftStrength = Math.min(1, playerVelocity.getSpeed() / SPEED_OF_FULL_DRIFT);
-
-        double slide = moving ? clamp(behind * driftAmount, maxDriftAngle) * driftStrength : 0;
-
-        bodyYaw += getAngleDiff(target + slide, bodyYaw) * (1 - Math.exp(-deltaTime * YAW_FOLLOW_RATE));
-
-        if (!Double.isFinite(target + travelHeading + bodyYaw + pitchAngle)) {
+        if (!Double.isFinite(playerHeading + travelHeading + carHeading + pitchAngle)) {
             reset();
         }
     }
 
-    private void reset() {
-        target = 0;
+    public void reset() {
+        playerHeading = 0;
         travelHeading = 0;
-        bodyYaw = 0;
+        carHeading = 0;
         pitchAngle = 0;
-        prevSpeed = 0;
     }
 
-    private static double clamp(double value, double limit) {
-        return Math.max(-limit, Math.min(limit, value));
+    public void updatePitchOnClientTick(double acceleration) {
+        double targetPitchAngle = acceleration * PITCH_ANGLE_PER_ACCELERATION;
+        pitchAngle = lerp(pitchAngle, targetPitchAngle, VelocityTracker.SECONDS_PER_CLIENT_TICK, PITCH_FOLLOW_RATE);
+    }
+
+    private void updateHeadings(double deltaTime, VelocityTracker playerVelocityTracker, double driftAmount, double maxDriftAngle) {
+        if (playerVelocityTracker.isMoving()) {
+            playerHeading = carHeading + getShortestAngleBetween(carHeading, playerVelocityTracker.getHeading());
+        }
+
+        travelHeading = lerp(travelHeading, playerHeading, deltaTime, TRAVEL_HEADING_FOLLOW_RATE);
+
+        double driftAngle = getDriftAngle(playerVelocityTracker, driftAmount, maxDriftAngle);
+        carHeading = lerp(carHeading, playerHeading + driftAngle, deltaTime, CAR_HEADING_FOLLOW_RATE);
+    }
+
+    private double getDriftAngle(VelocityTracker playerVelocityTracker, double driftAmount, double maxDriftAngle) {
+        if (!playerVelocityTracker.isMoving()) {
+            return 0;
+        }
+
+        double remainingTurnAngle = playerHeading - travelHeading;
+        double speedDriftFactor = Math.min(1, playerVelocityTracker.getSpeed() / FULL_DRIFT_SPEED);
+
+        return clamp(remainingTurnAngle * driftAmount, maxDriftAngle) * speedDriftFactor;
     }
 
     public double getSteerAngle() {
-        double steer = -getAngleDiff(travelHeading, bodyYaw);
-        return clamp(steer, MAX_STEER);
+        return clamp(getSlideAngle(), MAX_STEER_ANGLE);
     }
 
     public double getRollAngle() {
-        return -getAngleDiff(travelHeading, bodyYaw) * ROLL_SHARE_OF_SLIDE;
+        return getSlideAngle() * ROLL_ANGLE_PER_SLIDE_ANGLE;
     }
 
-    public int getOrientation() {
-        return (int) Math.round(bodyYaw / TWO_PI * GAME_ANGLE_UNITS_PER_TURN) & GAME_ANGLE_MASK;
+    private double getSlideAngle() {
+        return carHeading - travelHeading;
     }
 
-    private static double getAngleDiff(double to, double from) {
-        double diff = (to - from) % TWO_PI;
-
-        if (diff > Math.PI) {
-            diff -= TWO_PI;
-        }
-
-        if (diff < -Math.PI) {
-            diff += TWO_PI;
-        }
-
-        return diff;
+    public int getGameOrientation() {
+        int orientation = (int) Math.round(carHeading / (2 * Math.PI) * ORIENTATION_UNITS_PER_TURN);
+        return Math.floorMod(orientation, ORIENTATION_UNITS_PER_TURN);
     }
 }

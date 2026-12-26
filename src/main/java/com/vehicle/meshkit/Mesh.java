@@ -1,106 +1,86 @@
 package com.vehicle.meshkit;
 
-import lombok.Getter;
-
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 public class Mesh {
     private static final Vector3 LIGHT_DIRECTION = new Vector3(-0.38f, 0.82f, 0.43f);
-    private static final float SHADE_WITHOUT_LIGHT = 0.64f;
-    private static final float SHADE_FROM_LIGHT = 0.36f;
+    private static final float AMBIENT_BRIGHTNESS = 0.64f;
+    private static final float DIRECT_LIGHT_BRIGHTNESS = 0.36f;
+    private static final float MIN_NORMAL_LENGTH = 0.001f;
 
-    @Getter
     private final List<Vector3> vertices = new ArrayList<>();
-    @Getter
-    private final List<Face> faces = new ArrayList<>();
+    private final List<Vector3> readOnlyVertices = Collections.unmodifiableList(vertices);
 
-    private final Map<String, VertexGroup> groupsByName = new LinkedHashMap<>();
-    private VertexGroup currentGroup;
+    private final List<Face> faces = new ArrayList<>();
+    private final List<Face> readOnlyFaces = Collections.unmodifiableList(faces);
+
+    private final Map<String, VertexGroup> vertexGroupsByName = new LinkedHashMap<>();
+    private VertexGroup currentVertexGroup;
 
     public Mesh() {
-        VertexGroup defaultVertexGroup = new VertexGroup("");
-        groupsByName.put("", defaultVertexGroup);
-        currentGroup = defaultVertexGroup;
+        startVertexGroup("");
     }
 
-    public void useGroup(String name) {
-        currentGroup = groupsByName.computeIfAbsent(name, VertexGroup::new);
+    public List<Vector3> getVertices() {
+        return readOnlyVertices;
     }
 
-    public VertexGroup getGroup(String name) {
-        if (!groupsByName.containsKey(name)) {
-            throw new IllegalArgumentException("no group named " + name);
+    public List<Face> getFaces() {
+        return readOnlyFaces;
+    }
+
+    public void startVertexGroup(String name) {
+        currentVertexGroup = vertexGroupsByName.computeIfAbsent(name, VertexGroup::new);
+    }
+
+    public VertexGroup getVertexGroup(String name) {
+        if (!vertexGroupsByName.containsKey(name)) {
+            throw new IllegalArgumentException("no vertex group named " + name);
         }
 
-        return groupsByName.get(name);
+        return vertexGroupsByName.get(name);
     }
 
-    public List<String> getGroupNames() {
-        List<String> names = new ArrayList<>();
-        for (VertexGroup group : groupsByName.values()) {
-            if (!group.getVertexIndices().isEmpty()) {
-                names.add(group.getGroupName());
+    public List<String> getVertexGroupNames() {
+        List<String> vertexGroupNames = new ArrayList<>();
+        for (VertexGroup vertexGroup : vertexGroupsByName.values()) {
+            if (!vertexGroup.getVertexIndices().isEmpty()) {
+                vertexGroupNames.add(vertexGroup.getName());
             }
         }
 
-        return names;
+        return vertexGroupNames;
     }
 
-    public Vector3 getVertexGroupMiddle(VertexGroup group) {
-        return getLowestCorner(group).plus(getHighestCorner(group)).multiply(0.5f);
-    }
-
-    public Vector3 getVertexGroupSize(VertexGroup group) {
-        return getHighestCorner(group).minus(getLowestCorner(group));
-    }
-
-    private Vector3 getLowestCorner(VertexGroup group) {
-        requireVertices(group);
-
-        float x = Float.MAX_VALUE;
-        float y = Float.MAX_VALUE;
-        float z = Float.MAX_VALUE;
-
-        for (int index : group.getVertexIndices()) {
-            Vector3 current = vertices.get(index);
-            x = Math.min(x, current.getX());
-            y = Math.min(y, current.getY());
-            z = Math.min(z, current.getZ());
+    public List<Vector3> getVerticesOfVertexGroup(VertexGroup vertexGroup) {
+        List<Vector3> verticesOfVertexGroup = new ArrayList<>();
+        for (int vertexIndex : vertexGroup.getVertexIndices()) {
+            verticesOfVertexGroup.add(vertices.get(vertexIndex));
         }
 
-        return new Vector3(x, y, z);
+        return verticesOfVertexGroup;
     }
 
-    private Vector3 getHighestCorner(VertexGroup group) {
-        requireVertices(group);
-
-        float x = -Float.MAX_VALUE;
-        float y = -Float.MAX_VALUE;
-        float z = -Float.MAX_VALUE;
-
-        for (int index : group.getVertexIndices()) {
-            Vector3 current = vertices.get(index);
-            x = Math.max(x, current.getX());
-            y = Math.max(y, current.getY());
-            z = Math.max(z, current.getZ());
+    public BoundingBox getBoundingBoxOfVertexGroup(VertexGroup vertexGroup) {
+        if (vertexGroup.getVertexIndices().isEmpty()) {
+            throw new IllegalArgumentException("empty vertex group " + vertexGroup.getName());
         }
 
-        return new Vector3(x, y, z);
+        return BoundingBox.getBoundingBoxAroundPoints(getVerticesOfVertexGroup(vertexGroup));
     }
 
-    private static void requireVertices(VertexGroup group) {
-        if (group.getVertexIndices().isEmpty()) {
-            throw new IllegalArgumentException("empty group " + group.getGroupName());
-        }
+    public BoundingBox getBoundingBox() {
+        return BoundingBox.getBoundingBoxAroundPoints(vertices);
     }
 
     public void addVertex(float x, float y, float z) {
         vertices.add(new Vector3(x, y, z));
 
-        currentGroup.getVertexIndices().add(vertices.size() - 1);
+        currentVertexGroup.addVertexIndex(vertices.size() - 1);
     }
 
     public void addFace(int cornerA, int cornerB, int cornerC, Material material) {
@@ -109,43 +89,41 @@ public class Mesh {
                         cornerA,
                         cornerB,
                         cornerC,
-                        material.getRgb(),
-                        material.getAlpha(),
-                        material.getName(),
-                        calculateShade(cornerA, cornerB, cornerC)
+                        material,
+                        calculateBrightness(cornerA, cornerB, cornerC)
                 )
         );
     }
 
-    private float calculateShade(int cornerA, int cornerB, int cornerC) {
-        Vector3 a = vertices.get(cornerA);
-        Vector3 edgeToB = vertices.get(cornerB).minus(a);
-        Vector3 edgeToC = vertices.get(cornerC).minus(a);
+    private float calculateBrightness(int cornerA, int cornerB, int cornerC) {
+        Vector3 cornerAPosition = vertices.get(cornerA);
+        Vector3 edgeFromAToB = vertices.get(cornerB).minus(cornerAPosition);
+        Vector3 edgeFromAToC = vertices.get(cornerC).minus(cornerAPosition);
 
-        Vector3 normal = edgeToC.cross(edgeToB);
-        float length = normal.length();
-        if (length < 0.001) {
+        Vector3 normal = edgeFromAToC.cross(edgeFromAToB);
+        float normalLength = normal.length();
+        if (normalLength < MIN_NORMAL_LENGTH) {
             return 1f;
         }
 
-        float towardsLight = normal.dot(LIGHT_DIRECTION) / length;
-        return SHADE_WITHOUT_LIGHT + SHADE_FROM_LIGHT * towardsLight;
+        float facingLightFactor = normal.dot(LIGHT_DIRECTION) / normalLength;
+        return AMBIENT_BRIGHTNESS + DIRECT_LIGHT_BRIGHTNESS * facingLightFactor;
     }
 
-    public List<Integer> facesWithTag(String tag) {
-        List<Integer> indexes = new ArrayList<>();
-        for (int i = 0; i < faces.size(); i++) {
-            if (faces.get(i).getTag().equals(tag)) {
-                indexes.add(i);
+    public List<Integer> getFaceIndicesWithMaterial(String materialName) {
+        List<Integer> faceIndices = new ArrayList<>();
+        for (int faceIndex = 0; faceIndex < faces.size(); faceIndex++) {
+            if (faces.get(faceIndex).getMaterial().getName().equals(materialName)) {
+                faceIndices.add(faceIndex);
             }
         }
 
-        return indexes;
+        return faceIndices;
     }
 
-    public boolean hasSeeThroughFace() {
+    public boolean hasTransparentFace() {
         for (Face face : faces) {
-            if (face.getAlpha() != 0) {
+            if (face.getMaterial().getTransparency() != Material.OPAQUE) {
                 return true;
             }
         }

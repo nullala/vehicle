@@ -1,17 +1,27 @@
 package com.vehicle.meshkit;
 
 import lombok.Getter;
-import lombok.Setter;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
-@Getter
 public class VertexGroup {
-    private List<Integer> vertexIndices = new ArrayList<>();
-    private String groupName;
+    private final List<Integer> vertexIndices = new ArrayList<>();
+    private final List<Integer> readOnlyVertexIndices = Collections.unmodifiableList(vertexIndices);
 
-    public VertexGroup(String groupName) {
-        this.groupName = groupName;
+    @Getter
+    private final String name;
+
+    VertexGroup(String name) {
+        this.name = name;
+    }
+
+    public List<Integer> getVertexIndices() {
+        return readOnlyVertexIndices;
+    }
+
+    void addVertexIndex(int vertexIndex) {
+        vertexIndices.add(vertexIndex);
     }
 }

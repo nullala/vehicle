@@ -10,24 +10,25 @@ import javax.annotation.Nullable;
 import java.util.Arrays;
 
 public class PlayerCopy {
-    private static final int MAX_VERTICES = 3000;
-    private static final int MAX_FACES = 4000;
+    private static final int MINIMUM_VERTEX_CAPACITY = 3000;
+    private static final int MINIMUM_FACE_CAPACITY = 4000;
+    private static final boolean WITH_TRANSPARENCY = true;
+    private static final int TEXTURED_DONOR_COUNT = 9;
 
-    private static final int NO_TEXTURE = -1;
-    private static final byte NO_TEXTURE_FACE = -1;
+    private static final short NO_TEXTURE = -1;
+    private static final byte NO_TEXTURE_MAPPING = -1;
+    private static final byte DEFAULT_PRIORITY = 0;
+    private static final byte DEFAULT_BIAS = 0;
+    private static final byte OPAQUE = 0;
+
     private static final int NOT_DRAWN = -2;
 
     @Getter
     private final Model model;
 
-    @Getter
-    private final int vertexCapacity;
-    @Getter
-    private final int faceCapacity;
-
-    private final float[] gameX;
-    private final float[] gameY;
-    private final float[] gameZ;
+    private final float[] modelX;
+    private final float[] modelY;
+    private final float[] modelZ;
 
     private final int[] faceCornerA;
     private final int[] faceCornerB;
@@ -38,30 +39,33 @@ public class PlayerCopy {
     private final int[] faceColors3;
 
     @Nullable
-    private final short[] faceTextures;
+    private final byte[] faceTransparencies;
 
     @Nullable
-    private final byte[] textureFaces;
+    private final short[] faceTextureIds;
+
     @Nullable
-    private final int[] textureCornerA;
+    private final byte[] faceTextureMappings;
     @Nullable
-    private final int[] textureCornerB;
+    private final int[] textureMappingCornerA;
     @Nullable
-    private final int[] textureCornerC;
+    private final int[] textureMappingCornerB;
+    @Nullable
+    private final int[] textureMappingCornerC;
 
     @Nullable
     private final byte[] facePriorities;
     @Nullable
     private final byte[] faceBias;
 
-    private int faceCount;
+    private int copiedFaceCount;
 
     private PlayerCopy(Model model) {
         this.model = model;
 
-        this.gameX = model.getVerticesX();
-        this.gameY = model.getVerticesY();
-        this.gameZ = model.getVerticesZ();
+        this.modelX = model.getVerticesX();
+        this.modelY = model.getVerticesY();
+        this.modelZ = model.getVerticesZ();
 
         this.faceCornerA = model.getFaceIndices1();
         this.faceCornerB = model.getFaceIndices2();
@@ -71,15 +75,14 @@ public class PlayerCopy {
         this.faceColors2 = model.getFaceColors2();
         this.faceColors3 = model.getFaceColors3();
 
-        this.vertexCapacity = model.getVerticesCount();
-        this.faceCapacity = model.getFaceCount();
+        this.faceTransparencies = model.getFaceTransparencies();
 
-        this.faceTextures = model.getFaceTextures();
+        this.faceTextureIds = model.getFaceTextures();
 
-        this.textureFaces = model.getTextureFaces();
-        this.textureCornerA = model.getTexIndices1();
-        this.textureCornerB = model.getTexIndices2();
-        this.textureCornerC = model.getTexIndices3();
+        this.faceTextureMappings = model.getTextureFaces();
+        this.textureMappingCornerA = model.getTexIndices1();
+        this.textureMappingCornerB = model.getTexIndices2();
+        this.textureMappingCornerC = model.getTexIndices3();
 
         this.facePriorities = model.getFaceRenderPriorities();
         this.faceBias = model.getFaceBias();
@@ -89,12 +92,13 @@ public class PlayerCopy {
 
     @Nullable
     public static PlayerCopy create(Client client) {
-        ModelData data = BlankModelData.getModelDataWithEnoughRoom(client, MAX_VERTICES, MAX_FACES, true, true);
-        if (data == null) {
+        ModelData modelData = BlankModelData.createWithTextures(
+                client, MINIMUM_VERTEX_CAPACITY, MINIMUM_FACE_CAPACITY, WITH_TRANSPARENCY, TEXTURED_DONOR_COUNT);
+        if (modelData == null) {
             return null;
         }
 
-        Model model = data.light();
+        Model model = modelData.light();
         if (model == null) {
             return null;
         }
@@ -102,95 +106,109 @@ public class PlayerCopy {
         return new PlayerCopy(model);
     }
 
-    public int getTextureFaceCapacity() {
-        return textureCornerA == null ? 0 : textureCornerA.length;
+    public String describeCapacity() {
+        return String.format("room for %d vertices, %d faces, %d texture mappings, priorities %b, bias %b, transparency %b",
+                model.getVerticesCount(), model.getFaceCount(),
+                textureMappingCornerA == null ? 0 : textureMappingCornerA.length,
+                facePriorities != null, faceBias != null, faceTransparencies != null);
     }
 
-    public void copyFacesOf(Model playerModel) {
-        int oldFaceCount = faceCount;
-        faceCount = playerModel.getFaceCount();
-
-        System.arraycopy(playerModel.getFaceIndices1(), 0, faceCornerA, 0, faceCount);
-        System.arraycopy(playerModel.getFaceIndices2(), 0, faceCornerB, 0, faceCount);
-        System.arraycopy(playerModel.getFaceIndices3(), 0, faceCornerC, 0, faceCount);
-
-        System.arraycopy(playerModel.getFaceColors1(), 0, faceColors1, 0, faceCount);
-        System.arraycopy(playerModel.getFaceColors2(), 0, faceColors2, 0, faceCount);
-        System.arraycopy(playerModel.getFaceColors3(), 0, faceColors3, 0, faceCount);
-
-        if (oldFaceCount > faceCount) {
-            Arrays.fill(faceColors3, faceCount, oldFaceCount, NOT_DRAWN);
+    public boolean tryCopyFrom(Model playerModel) {
+        if (!canHold(playerModel)) {
+            return false;
         }
 
-        copyTexturesOf(playerModel);
-        copyTextureMappingOf(playerModel);
-
-        copyOrFill(playerModel.getFaceRenderPriorities(), facePriorities);
-        copyOrFill(playerModel.getFaceBias(), faceBias);
+        copyVertices(playerModel);
+        copyFaces(playerModel);
+        copyTextureMappings(playerModel);
+        refreshModelBounds();
+        return true;
     }
 
-    private void copyOrFill(@Nullable byte[] playerValues, @Nullable byte[] copyValues) {
-        if (copyValues == null) {
-            return;
-        }
-
-        if (playerValues == null) {
-            Arrays.fill(copyValues, 0, faceCount, (byte) 0);
-        } else {
-            System.arraycopy(playerValues, 0, copyValues, 0, faceCount);
-        }
+    private void refreshModelBounds() {
+        model.translate(0, 0, 0);
     }
 
-    public boolean hasFacePriorities() {
-        return facePriorities != null;
+    private boolean canHold(Model playerModel) {
+        return playerModel.getVerticesCount() <= model.getVerticesCount()
+                && playerModel.getFaceCount() <= model.getFaceCount();
     }
 
-    public boolean hasFaceBias() {
-        return faceBias != null;
-    }
-
-    private void copyTexturesOf(Model playerModel) {
-        if (faceTextures == null) {
-            return;
-        }
-
-        short[] playerTextures = playerModel.getFaceTextures();
-        if (playerTextures == null) {
-            Arrays.fill(faceTextures, 0, faceCount, (short) NO_TEXTURE);
-        } else {
-            System.arraycopy(playerTextures, 0, faceTextures, 0, faceCount);
-        }
-    }
-
-    private void copyTextureMappingOf(Model playerModel) {
-        if (textureFaces == null || textureCornerA == null) {
-            return;
-        }
-
-        byte[] playerTextureFaces = playerModel.getTextureFaces();
-        int[] playerCornerA = playerModel.getTexIndices1();
-        if (playerTextureFaces == null || playerCornerA == null) {
-            Arrays.fill(textureFaces, 0, faceCount, NO_TEXTURE_FACE);
-            return;
-        }
-
-        int room = Math.min(textureCornerA.length, playerCornerA.length);
-        System.arraycopy(playerCornerA, 0, textureCornerA, 0, room);
-        System.arraycopy(playerModel.getTexIndices2(), 0, textureCornerB, 0, room);
-        System.arraycopy(playerModel.getTexIndices3(), 0, textureCornerC, 0, room);
-
-        for (int face = 0; face < faceCount; face++) {
-            byte textureFace = playerTextureFaces[face];
-            boolean fits = (textureFace & 0xFF) < room;
-            textureFaces[face] = fits ? textureFace : NO_TEXTURE_FACE;
-        }
-    }
-
-    public void copyVerticesOf(Model playerModel) {
+    private void copyVertices(Model playerModel) {
         int vertexCount = playerModel.getVerticesCount();
 
-        System.arraycopy(playerModel.getVerticesX(), 0, gameX, 0, vertexCount);
-        System.arraycopy(playerModel.getVerticesY(), 0, gameY, 0, vertexCount);
-        System.arraycopy(playerModel.getVerticesZ(), 0, gameZ, 0, vertexCount);
+        System.arraycopy(playerModel.getVerticesX(), 0, modelX, 0, vertexCount);
+        System.arraycopy(playerModel.getVerticesY(), 0, modelY, 0, vertexCount);
+        System.arraycopy(playerModel.getVerticesZ(), 0, modelZ, 0, vertexCount);
+    }
+
+    private void copyFaces(Model playerModel) {
+        int previousCopiedFaceCount = copiedFaceCount;
+        copiedFaceCount = playerModel.getFaceCount();
+
+        System.arraycopy(playerModel.getFaceIndices1(), 0, faceCornerA, 0, copiedFaceCount);
+        System.arraycopy(playerModel.getFaceIndices2(), 0, faceCornerB, 0, copiedFaceCount);
+        System.arraycopy(playerModel.getFaceIndices3(), 0, faceCornerC, 0, copiedFaceCount);
+
+        System.arraycopy(playerModel.getFaceColors1(), 0, faceColors1, 0, copiedFaceCount);
+        System.arraycopy(playerModel.getFaceColors2(), 0, faceColors2, 0, copiedFaceCount);
+        System.arraycopy(playerModel.getFaceColors3(), 0, faceColors3, 0, copiedFaceCount);
+
+        if (previousCopiedFaceCount > copiedFaceCount) {
+            Arrays.fill(faceColors3, copiedFaceCount, previousCopiedFaceCount, NOT_DRAWN);
+        }
+
+        copyOrFill(playerModel.getFaceTransparencies(), faceTransparencies, OPAQUE);
+        copyOrFill(playerModel.getFaceTextures(), faceTextureIds, NO_TEXTURE);
+        copyOrFill(playerModel.getFaceRenderPriorities(), facePriorities, DEFAULT_PRIORITY);
+        copyOrFill(playerModel.getFaceBias(), faceBias, DEFAULT_BIAS);
+    }
+
+    private void copyOrFill(@Nullable byte[] source, @Nullable byte[] target, byte fillValue) {
+        if (target == null) {
+            return;
+        }
+
+        if (source == null) {
+            Arrays.fill(target, 0, copiedFaceCount, fillValue);
+        } else {
+            System.arraycopy(source, 0, target, 0, copiedFaceCount);
+        }
+    }
+
+    private void copyOrFill(@Nullable short[] source, @Nullable short[] target, short fillValue) {
+        if (target == null) {
+            return;
+        }
+
+        if (source == null) {
+            Arrays.fill(target, 0, copiedFaceCount, fillValue);
+        } else {
+            System.arraycopy(source, 0, target, 0, copiedFaceCount);
+        }
+    }
+
+    private void copyTextureMappings(Model playerModel) {
+        if (faceTextureMappings == null || textureMappingCornerA == null) {
+            return;
+        }
+
+        byte[] playerFaceTextureMappings = playerModel.getTextureFaces();
+        int[] playerTextureMappingCornerA = playerModel.getTexIndices1();
+        if (playerFaceTextureMappings == null || playerTextureMappingCornerA == null) {
+            Arrays.fill(faceTextureMappings, 0, copiedFaceCount, NO_TEXTURE_MAPPING);
+            return;
+        }
+
+        int textureMappingCount = Math.min(textureMappingCornerA.length, playerTextureMappingCornerA.length);
+        System.arraycopy(playerTextureMappingCornerA, 0, textureMappingCornerA, 0, textureMappingCount);
+        System.arraycopy(playerModel.getTexIndices2(), 0, textureMappingCornerB, 0, textureMappingCount);
+        System.arraycopy(playerModel.getTexIndices3(), 0, textureMappingCornerC, 0, textureMappingCount);
+
+        for (int faceIndex = 0; faceIndex < copiedFaceCount; faceIndex++) {
+            byte textureMapping = playerFaceTextureMappings[faceIndex];
+            boolean fitsInCopy = (textureMapping & 0xFF) < textureMappingCount;
+            faceTextureMappings[faceIndex] = fitsInCopy ? textureMapping : NO_TEXTURE_MAPPING;
+        }
     }
 }

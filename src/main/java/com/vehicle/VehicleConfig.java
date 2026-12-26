@@ -1,6 +1,10 @@
 package com.vehicle;
 
-import net.runelite.client.config.*;
+import net.runelite.client.config.Config;
+import net.runelite.client.config.ConfigGroup;
+import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.Range;
+import net.runelite.client.config.Units;
 
 @ConfigGroup("vehicleplugin")
 public interface VehicleConfig extends Config {
@@ -9,7 +13,7 @@ public interface VehicleConfig extends Config {
     @ConfigItem(
             keyName = "driftAmount",
             name = "Drift amount",
-            description = "drift amount"
+            description = "how far the car swings out in a turn. 0% is no drift"
     )
     default int driftAmount() {
         return 100;
@@ -19,17 +23,17 @@ public interface VehicleConfig extends Config {
     @Units("°")
     @ConfigItem(
             keyName = "maxDriftAngle",
-            name = "Max Drift Angle",
-            description = "drift angle"
+            name = "Max drift angle",
+            description = "the furthest the car may swing out in a turn"
     )
-    default int maxDriftAngle() {
+    default int maxDriftDegrees() {
         return 42;
     }
 
     @ConfigItem(
             keyName = "showDebug",
-            name = "Show Debug",
-            description = "draw debug"
+            name = "Show debug",
+            description = "draw the car's headings and the names of its parts. the debug settings below only work while this is on"
     )
     default boolean showDebug() {
         return false;
@@ -38,8 +42,7 @@ public interface VehicleConfig extends Config {
     @ConfigItem(
             keyName = "hiddenParts",
             name = "Hidden parts",
-            description = "debug: names of car parts to hide, separated by commas. "
-                    + "only used while Show Debug is on, which also lists the names on screen"
+            description = "debug: names of car parts to hide, separated by commas"
     )
     default String hiddenParts() {
         return "";
@@ -48,7 +51,7 @@ public interface VehicleConfig extends Config {
     @ConfigItem(
             keyName = "showAxes",
             name = "Show axes",
-            description = "debug: draw the car's x, y and z axes, each with its grid. only used while Show Debug is on"
+            description = "debug: draw the car's x, y and z axes, each with its grid"
     )
     default boolean showAxes() {
         return false;
@@ -57,7 +60,7 @@ public interface VehicleConfig extends Config {
     @ConfigItem(
             keyName = "showTilt",
             name = "Show tilt",
-            description = "debug: draw a line for the body tilt, with the angle. only used while Show Debug is on"
+            description = "debug: draw a line for the body's roll and one for its pitch, each with the angle"
     )
     default boolean showTilt() {
         return false;
@@ -65,11 +68,20 @@ public interface VehicleConfig extends Config {
 
     @ConfigItem(
             keyName = "showPoseLimits",
-            name = "Show pose limits",
+            name = "Show pose bounding box",
             description = "debug: draw the box the car promised to stay in (yellow) and the box around the car as it is "
-                    + "now (green, or red when it sticks out). only used while Show Debug is on"
+                    + "now (green, or red when it sticks out)"
     )
-    default boolean showPoseLimits() {
+    default boolean showPoseBoundingBox() {
+        return false;
+    }
+
+    @ConfigItem(
+            keyName = "showPlayerCopy",
+            name = "Show player copy",
+            description = "skeleton work in progress: show a copy of your character one tile east of you"
+    )
+    default boolean showPlayerCopy() {
         return false;
     }
 }

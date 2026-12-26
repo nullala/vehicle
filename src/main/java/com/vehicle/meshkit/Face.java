@@ -6,14 +6,9 @@ import lombok.Getter;
 @AllArgsConstructor
 @Getter
 public class Face {
-    private int cornerA;
-    private int cornerB;
-    private int cornerC;
-
-    private int rgb;
-    private int alpha;
-
-    private String tag;
-
-    private float shade;
+    private final int cornerA;
+    private final int cornerB;
+    private final int cornerC;
+    private final Material material;
+    private final float brightness;
 }

@@ -1,5 +1,9 @@
 package com.vehicle.meshkit;
 
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.UnaryOperator;
 import javax.annotation.Nullable;
 import lombok.Getter;
 import net.runelite.api.Client;
@@ -8,183 +12,198 @@ import net.runelite.api.Model;
 import net.runelite.api.ModelData;
 
 public class MeshModel {
-    private static final int LIMIT_VERTEX_COUNT = 2;
+    private static final int POSE_BOUNDING_BOX_CORNER_COUNT = 2;
+
     private static final int FLAT_SHADED = -1;
 
     @Getter
     private final Model model;
     private final Mesh mesh;
-    private final FaceSides sides;
+    private final FaceSides faceSides;
 
-    private final float[] gameX;
-    private final float[] gameY;
-    private final float[] gameZ;
+    private final float[] modelX;
+    private final float[] modelY;
+    private final float[] modelZ;
 
-    private final int[] color1;
-    private final int[] color3;
+    private final int[] faceColors1;
+    private final int[] faceColors3;
 
-    private MeshModel(Model model, Mesh mesh, FaceSides sides) {
+    private final Set<VertexGroup> hiddenVertexGroups = new HashSet<>();
+
+    private MeshModel(Model model, Mesh mesh, FaceSides faceSides) {
         this.model = model;
         this.mesh = mesh;
-        this.sides = sides;
+        this.faceSides = faceSides;
 
-        this.gameX = model.getVerticesX();
-        this.gameY = model.getVerticesY();
-        this.gameZ = model.getVerticesZ();
+        this.modelX = model.getVerticesX();
+        this.modelY = model.getVerticesY();
+        this.modelZ = model.getVerticesZ();
 
-        this.color1 = model.getFaceColors1();
-        this.color3 = model.getFaceColors3();
+        this.faceColors1 = model.getFaceColors1();
+        this.faceColors3 = model.getFaceColors3();
     }
 
     @Nullable
-    public static MeshModel create(Client client, Mesh mesh, PoseLimits limits, FaceSides sides) {
+    public static MeshModel create(Client client, Mesh mesh, BoundingBox poseBoundingBox, FaceSides faceSides) {
         int meshVertexCount = mesh.getVertices().size();
-        int modelFaceCount = mesh.getFaces().size() * countModelFacesPerMeshFace(sides);
+        int modelFaceCount = mesh.getFaces().size() * faceSides.getModelFacesPerMeshFace();
 
-        ModelData data = BlankModelData.getModelDataWithEnoughRoom(
-                client, meshVertexCount + LIMIT_VERTEX_COUNT, modelFaceCount, mesh.hasSeeThroughFace());
-        if (data == null) {
+        ModelData modelData = BlankModelData.create(
+                client, meshVertexCount + POSE_BOUNDING_BOX_CORNER_COUNT, modelFaceCount, mesh.hasTransparentFace());
+        if (modelData == null) {
             return null;
         }
 
-        writeVertices(mesh, data);
-        writeLimits(limits, data, meshVertexCount);
-        writeFaces(mesh, data, sides);
+        writeVertices(mesh, modelData);
+        stretchModelBoundsToPoseBoundingBox(poseBoundingBox, modelData, meshVertexCount);
+        writeFaces(mesh, modelData, faceSides);
 
-        Model model = data.light();
+        Model model = modelData.light();
         if (model == null) {
             return null;
         }
 
-        MeshModel meshModel = new MeshModel(model, mesh, sides);
-        meshModel.bakeLighting();
+        MeshModel meshModel = new MeshModel(model, mesh, faceSides);
+        meshModel.writeFaceColors();
 
         return meshModel;
     }
 
-    private static void writeVertices(Mesh mesh, ModelData data) {
-        for (int i = 0; i < mesh.getVertices().size(); i++) {
-            Vector3 vertex = mesh.getVertices().get(i);
-            writeVertex(data, i, vertex.getX(), vertex.getY(), vertex.getZ());
+    private static void writeVertices(Mesh mesh, ModelData modelData) {
+        for (int vertexIndex = 0; vertexIndex < mesh.getVertices().size(); vertexIndex++) {
+            Vector3 vertex = mesh.getVertices().get(vertexIndex);
+            writeVertex(modelData, vertexIndex, vertex.getX(), vertex.getY(), vertex.getZ());
         }
     }
 
-    private static void writeLimits(PoseLimits limits, ModelData data, int firstFreeVertex) {
-        writeVertex(data, firstFreeVertex, limits.getLowestX(), limits.getLowestY(), limits.getLowestZ());
-        writeVertex(data, firstFreeVertex + 1, limits.getHighestX(), limits.getHighestY(), limits.getHighestZ());
+    private static void stretchModelBoundsToPoseBoundingBox(BoundingBox boundingBox, ModelData modelData, int firstCornerVertexIndex) {
+        writeVertex(modelData, firstCornerVertexIndex, boundingBox.getLowestX(), boundingBox.getLowestY(), boundingBox.getLowestZ());
+        writeVertex(modelData, firstCornerVertexIndex + 1, boundingBox.getHighestX(), boundingBox.getHighestY(), boundingBox.getHighestZ());
     }
 
-    private static void writeVertex(ModelData data, int vertex, float x, float y, float z) {
-        data.getVerticesX()[vertex] = x;
-        data.getVerticesY()[vertex] = -y;
-        data.getVerticesZ()[vertex] = z;
+    private static void writeVertex(ModelData modelData, int vertexIndex, float x, float y, float z) {
+        modelData.getVerticesX()[vertexIndex] = x;
+        modelData.getVerticesY()[vertexIndex] = toModelY(y);
+        modelData.getVerticesZ()[vertexIndex] = z;
     }
 
-    private static void writeFaces(Mesh mesh, ModelData data, FaceSides sides) {
-        for (int i = 0; i < mesh.getFaces().size(); i++) {
-            Face face = mesh.getFaces().get(i);
+    private static float toModelY(float meshY) {
+        return -meshY;
+    }
 
-            int front = firstModelFace(i, sides);
-            writeFace(data, front, face.getCornerA(), face.getCornerB(), face.getCornerC(), face);
+    private static float toMeshY(float modelY) {
+        return -modelY;
+    }
 
-            if (sides == FaceSides.FRONT_AND_BACK) {
-                writeFace(data, front + 1, face.getCornerA(), face.getCornerC(), face.getCornerB(), face);
+    private static void writeFaces(Mesh mesh, ModelData modelData, FaceSides faceSides) {
+        for (int meshFaceIndex = 0; meshFaceIndex < mesh.getFaces().size(); meshFaceIndex++) {
+            Face face = mesh.getFaces().get(meshFaceIndex);
+
+            int frontModelFaceIndex = meshFaceIndex * faceSides.getModelFacesPerMeshFace();
+            writeFrontFace(modelData, frontModelFaceIndex, face);
+
+            if (faceSides == FaceSides.FRONT_AND_BACK) {
+                writeBackFace(modelData, frontModelFaceIndex + 1, face);
             }
         }
     }
 
-    private static void writeFace(ModelData data, int modelFace, int cornerA, int cornerB, int cornerC, Face face) {
-        data.getFaceIndices1()[modelFace] = cornerA;
-        data.getFaceIndices2()[modelFace] = cornerB;
-        data.getFaceIndices3()[modelFace] = cornerC;
+    private static void writeFrontFace(ModelData modelData, int modelFaceIndex, Face face) {
+        writeFaceCorners(modelData, modelFaceIndex, face.getCornerA(), face.getCornerB(), face.getCornerC());
+        writeFaceMaterial(modelData, modelFaceIndex, face.getMaterial());
+    }
 
-        data.getFaceColors()[modelFace] = JagexColor.rgbToHSL(face.getRgb(), 1.0d);
+    private static void writeBackFace(ModelData modelData, int modelFaceIndex, Face face) {
+        writeFaceCorners(modelData, modelFaceIndex, face.getCornerA(), face.getCornerC(), face.getCornerB());
+        writeFaceMaterial(modelData, modelFaceIndex, face.getMaterial());
+    }
 
-        byte[] transparencies = data.getFaceTransparencies();
+    private static void writeFaceCorners(ModelData modelData, int modelFaceIndex, int cornerA, int cornerB, int cornerC) {
+        modelData.getFaceIndices1()[modelFaceIndex] = cornerA;
+        modelData.getFaceIndices2()[modelFaceIndex] = cornerB;
+        modelData.getFaceIndices3()[modelFaceIndex] = cornerC;
+    }
+
+    private static void writeFaceMaterial(ModelData modelData, int modelFaceIndex, Material material) {
+        modelData.getFaceColors()[modelFaceIndex] = JagexColor.rgbToHSL(material.getRgb(), 1.0d);
+
+        byte[] transparencies = modelData.getFaceTransparencies();
         if (transparencies != null) {
-            transparencies[modelFace] = (byte) face.getAlpha();
+            transparencies[modelFaceIndex] = (byte) material.getTransparency();
         }
     }
 
-    private void bakeLighting() {
-        for (int i = 0; i < mesh.getFaces().size(); i++) {
-            writeLitColor(i, mesh.getFaces().get(i).getRgb());
+    private void writeFaceColors() {
+        for (int meshFaceIndex = 0; meshFaceIndex < mesh.getFaces().size(); meshFaceIndex++) {
+            writeFaceColor(meshFaceIndex, mesh.getFaces().get(meshFaceIndex).getMaterial().getRgb());
         }
     }
 
-    public void setVertex(int index, Vector3 vec) {
-        setVertex(index, vec.getX(), vec.getY(), vec.getZ());
-    }
-
-    public void setVertex(int index, float x, float y, float z) {
-        gameX[index] = x;
-        gameY[index] = -y;
-        gameZ[index] = z;
-    }
-
-    public PoseLimits getLimitsAroundVerticesNow() {
-        float lowestX = Float.MAX_VALUE;
-        float lowestY = Float.MAX_VALUE;
-        float lowestZ = Float.MAX_VALUE;
-
-        float highestX = -Float.MAX_VALUE;
-        float highestY = -Float.MAX_VALUE;
-        float highestZ = -Float.MAX_VALUE;
-
-        for (int index = 0; index < mesh.getVertices().size(); index++) {
-            float y = -gameY[index];
-
-            lowestX = Math.min(lowestX, gameX[index]);
-            highestX = Math.max(highestX, gameX[index]);
-
-            lowestY = Math.min(lowestY, y);
-            highestY = Math.max(highestY, y);
-
-            lowestZ = Math.min(lowestZ, gameZ[index]);
-            highestZ = Math.max(highestZ, gameZ[index]);
-        }
-
-        return new PoseLimits(lowestX, highestX, lowestY, highestY, lowestZ, highestZ);
-    }
-
-    public void hideGroup(VertexGroup group) {
-        Vector3 middle = mesh.getVertexGroupMiddle(group);
-        for (int index : group.getVertexIndices()) {
-            setVertex(index, middle);
+    public void poseVertexGroup(VertexGroup vertexGroup, UnaryOperator<Vector3> poseFunction) {
+        if (!hiddenVertexGroups.contains(vertexGroup)) {
+            writeVertexGroupPositions(vertexGroup, poseFunction);
         }
     }
 
-    public void showGroup(VertexGroup group) {
-        for (int index : group.getVertexIndices()) {
-            setVertex(index, mesh.getVertices().get(index));
+    public void setHiddenVertexGroups(Collection<VertexGroup> vertexGroups) {
+        for (VertexGroup vertexGroup : hiddenVertexGroups) {
+            moveVertexGroupBackToMeshPositions(vertexGroup);
+        }
+
+        hiddenVertexGroups.clear();
+        hiddenVertexGroups.addAll(vertexGroups);
+
+        for (VertexGroup vertexGroup : hiddenVertexGroups) {
+            collapseVertexGroupOntoItsMiddle(vertexGroup);
         }
     }
 
-    public void setColorOfFacesWithTag(String tag, int rgb) {
-        for (int face : mesh.facesWithTag(tag)) {
-            writeLitColor(face, rgb);
+    private void moveVertexGroupBackToMeshPositions(VertexGroup vertexGroup) {
+        writeVertexGroupPositions(vertexGroup, positionInMesh -> positionInMesh);
+    }
+
+    private void collapseVertexGroupOntoItsMiddle(VertexGroup vertexGroup) {
+        Vector3 middle = mesh.getBoundingBoxOfVertexGroup(vertexGroup).getMiddle();
+        writeVertexGroupPositions(vertexGroup, positionInMesh -> middle);
+    }
+
+    private void writeVertexGroupPositions(VertexGroup vertexGroup, UnaryOperator<Vector3> poseFunction) {
+        for (int vertexIndex : vertexGroup.getVertexIndices()) {
+            Vector3 positionInMesh = mesh.getVertices().get(vertexIndex);
+            Vector3 posedPosition = poseFunction.apply(positionInMesh);
+
+            modelX[vertexIndex] = posedPosition.getX();
+            modelY[vertexIndex] = toModelY(posedPosition.getY());
+            modelZ[vertexIndex] = posedPosition.getZ();
         }
     }
 
-    private void writeLitColor(int meshFace, int rgb) {
-        float shade = mesh.getFaces().get(meshFace).getShade();
-        int red = (int) ((rgb >> 16 & 255) * shade);
-        int green = (int) ((rgb >> 8 & 255) * shade);
-        int blue = (int) ((rgb & 255) * shade);
+    public BoundingBox getCurrentBoundingBox() {
+        BoundingBoxBuilder boundingBoxBuilder = new BoundingBoxBuilder();
+        for (int vertexIndex = 0; vertexIndex < mesh.getVertices().size(); vertexIndex++) {
+            boundingBoxBuilder.includePoint(modelX[vertexIndex], toMeshY(modelY[vertexIndex]), modelZ[vertexIndex]);
+        }
+
+        return boundingBoxBuilder.build();
+    }
+
+    public void setColorOfMaterial(String materialName, int rgb) {
+        for (int meshFaceIndex : mesh.getFaceIndicesWithMaterial(materialName)) {
+            writeFaceColor(meshFaceIndex, rgb);
+        }
+    }
+
+    private void writeFaceColor(int meshFaceIndex, int rgb) {
+        float brightness = mesh.getFaces().get(meshFaceIndex).getBrightness();
+        int red = (int) ((rgb >> 16 & 255) * brightness);
+        int green = (int) ((rgb >> 8 & 255) * brightness);
+        int blue = (int) ((rgb & 255) * brightness);
         int hsl = JagexColor.rgbToHSL(red << 16 | green << 8 | blue, 1.0d) & 0xFFFF;
 
-        int first = firstModelFace(meshFace, sides);
-        for (int modelFace = first; modelFace < first + countModelFacesPerMeshFace(sides); modelFace++) {
-            color1[modelFace] = hsl;
-            color3[modelFace] = FLAT_SHADED;
+        int firstModelFaceIndex = meshFaceIndex * faceSides.getModelFacesPerMeshFace();
+        for (int modelFaceIndex = firstModelFaceIndex; modelFaceIndex < firstModelFaceIndex + faceSides.getModelFacesPerMeshFace(); modelFaceIndex++) {
+            faceColors1[modelFaceIndex] = hsl;
+            faceColors3[modelFaceIndex] = FLAT_SHADED;
         }
-    }
-
-    private static int countModelFacesPerMeshFace(FaceSides sides) {
-        return sides == FaceSides.FRONT_AND_BACK ? 2 : 1;
-    }
-
-    private static int firstModelFace(int meshFace, FaceSides sides) {
-        return meshFace * countModelFacesPerMeshFace(sides);
     }
 }

@@ -6,41 +6,43 @@ import net.runelite.api.RuneLiteObject;
 import net.runelite.api.coords.LocalPoint;
 
 public class SceneObject {
-    private final RuneLiteObject object;
-    private boolean mustRegisterAgain;
+    private final RuneLiteObject runeLiteObject;
+    private boolean mustBeAddedToSceneAgain;
 
     public SceneObject(Client client, Model model) {
-        object = client.createRuneLiteObject();
-        object.setModel(model);
+        runeLiteObject = client.createRuneLiteObject();
+        runeLiteObject.setModel(model);
     }
 
-    public void registerAgain() {
-        mustRegisterAgain = true;
+    public void addToSceneAgainOnNextMove() {
+        mustBeAddedToSceneAgain = true;
     }
 
-    public void moveTo(LocalPoint position, int level, int orientation) {
-        if (mustRegisterAgain) {
-            mustRegisterAgain = false;
-            object.setActive(false);
+    public void moveTo(LocalPoint position, int plane, int orientation) {
+        if (mustBeAddedToSceneAgain) {
+            mustBeAddedToSceneAgain = false;
+            runeLiteObject.setActive(false);
         }
 
-        object.setLocation(position, level);
-        object.setOrientation(orientation);
+        runeLiteObject.setLocation(position, plane);
+        runeLiteObject.setOrientation(orientation);
+    }
+
+    public void moveTo(LocalPoint position, int plane, int orientation, int heightAboveGround) {
+        moveTo(position, plane, orientation);
+        runeLiteObject.setZ(runeLiteObject.getZ() - heightAboveGround);
     }
 
     public void show() {
-        if (!object.isActive()) {
-            object.setActive(true);
+        if (!runeLiteObject.isActive()) {
+            runeLiteObject.setActive(true);
         }
     }
 
     public void hide() {
-        if (object.isActive()) {
-            object.setActive(false);
+        if (runeLiteObject.isActive()) {
+            runeLiteObject.setActive(false);
         }
     }
 
-    public void raise(int height) {
-        object.setZ(object.getZ() - height);
-    }
 }

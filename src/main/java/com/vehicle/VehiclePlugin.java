@@ -5,10 +5,8 @@ import com.vehicle.car.Car;
 import com.vehicle.debug.DebugOverlay;
 import com.vehicle.meshkit.Mesh;
 import com.vehicle.meshkit.ObjParser;
-import com.vehicle.meshkit.SceneObject;
 import com.vehicle.motion.CarMotion;
 import com.vehicle.motion.VelocityTracker;
-import com.vehicle.skeleton.PlayerCopy;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,9 +17,10 @@ import javax.annotation.Nullable;
 import javax.inject.Inject;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
+import net.runelite.api.Constants;
 import net.runelite.api.GameState;
-import net.runelite.api.Player;
 import net.runelite.api.Model;
+import net.runelite.api.Player;
 import net.runelite.api.Renderable;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.events.BeforeRender;
@@ -38,267 +37,221 @@ import net.runelite.client.ui.overlay.OverlayManager;
 
 @Slf4j
 @PluginDescriptor(
-	name = "Vehicle",
-	description = "turns your character into AE86",
-	tags = {"car", "ae86", "drift"}
+        name = "Vehicle",
+        description = "turns your character into AE86",
+        tags = {"car", "ae86", "drift"}
 )
-public class VehiclePlugin extends Plugin
-{
-	private static final float GAME_UNITS_PER_METRE = 78f;
-	private static final int CLIENT_TICKS_PER_SEC = 50;
-	private static final double LONGEST_FRAME_SECONDS = 0.1;
-	private static final double NANOS_PER_SECOND = 1_000_000_000;
+public class VehiclePlugin extends Plugin {
+    private static final float GAME_UNITS_PER_METER = 78f;
+    private static final int CLIENT_TICKS_PER_SECOND = 1000 / Constants.CLIENT_TICK_LENGTH;
+    private static final double MAX_DELTA_TIME = 0.1;
+    private static final double NANOS_PER_SECOND = 1_000_000_000;
 
-	@Inject
-	private Client client;
+    @Inject
+    private Client client;
 
-	@Inject
-	private ClientThread clientThread;
+    @Inject
+    private ClientThread clientThread;
 
-	@Inject
-	private OverlayManager overlayManager;
+    @Inject
+    private OverlayManager overlayManager;
 
-	@Inject
-	private RenderCallbackManager renderCallbackManager;
+    @Inject
+    private RenderCallbackManager renderCallbackManager;
 
-	@Inject
-	private VehicleConfig config;
+    @Inject
+    private VehicleConfig config;
 
-	private final VelocityTracker playerVelocity = new VelocityTracker();
-	private final CarMotion carMotion = new CarMotion();
+    private final VelocityTracker playerVelocityTracker = new VelocityTracker();
+    private final CarMotion carMotion = new CarMotion();
 
-	private final RenderCallback renderCallback = new RenderCallback()
-	{
-		@Override
-		public boolean addEntity(Renderable renderable, boolean drawingUI)
-		{
-			return shouldDrawPlayer(renderable, drawingUI);
-		}
-	};
+    private final RenderCallback renderCallback = new RenderCallback() {
+        @Override
+        public boolean addEntity(Renderable renderable, boolean drawingUI) {
+            return shouldDrawRenderable(renderable, drawingUI);
+        }
+    };
 
-	private Car car;
-	private DebugOverlay debugOverlay;
+    private Car car;
+    private PlayerCopyDisplay playerCopyDisplay;
+    private DebugOverlay debugOverlay;
 
-	private PlayerCopy playerCopy;
-	private boolean playerCopyFailed;
-	private SceneObject playerCopyObject;
+    private boolean isCarReplacingPlayer;
+    private long nanosAtLastFrame;
+    private String lastHiddenPartsText;
+    private int ticksSinceDebugLog;
 
-	private boolean isCarShown = false;
-	private long nanosAtLastFrame;
-	private int ticksSinceLog;
-	private String hiddenPartsText = "";
+    @Override
+    protected void startUp() throws IOException {
+        Mesh mesh = ObjParser.parse(readResource("ae86.obj"), readResource("ae86.mtl"), GAME_UNITS_PER_METER);
 
-	@Override
-	protected void startUp() throws IOException
-	{
-		Mesh mesh = ObjParser.parse(readResource("ae86.obj"), readResource("ae86.mtl"), GAME_UNITS_PER_METRE);
+        car = new Car(mesh);
+        playerCopyDisplay = new PlayerCopyDisplay();
 
-		car = new Car(mesh);
-		playerCopy = null;
-		playerCopyFailed = false;
-		playerCopyObject = null;
-		hiddenPartsText = "";
-		nanosAtLastFrame = System.nanoTime();
+        playerVelocityTracker.reset();
+        carMotion.reset();
 
-		renderCallbackManager.register(renderCallback);
+        isCarReplacingPlayer = false;
+        nanosAtLastFrame = System.nanoTime();
+        lastHiddenPartsText = "";
+        ticksSinceDebugLog = 0;
 
-		debugOverlay = new DebugOverlay(client, carMotion, car, config, mesh.getGroupNames());
-		overlayManager.add(debugOverlay);
-	}
+        renderCallbackManager.register(renderCallback);
 
-	@Override
-	protected void shutDown()
-	{
-		renderCallbackManager.unregister(renderCallback);
-		overlayManager.remove(debugOverlay);
+        debugOverlay = new DebugOverlay(client, carMotion, car, config);
+        overlayManager.add(debugOverlay);
+    }
 
-		isCarShown = false;
+    @Override
+    protected void shutDown() {
+        renderCallbackManager.unregister(renderCallback);
+        overlayManager.remove(debugOverlay);
 
-		Car oldCar = car;
-		clientThread.invoke(oldCar::hide);
+        isCarReplacingPlayer = false;
 
-		SceneObject oldCopy = playerCopyObject;
-		if (oldCopy != null) {
-			clientThread.invoke(oldCopy::hide);
-		}
-	}
+        Car oldCar = car;
+        PlayerCopyDisplay oldPlayerCopyDisplay = playerCopyDisplay;
+        clientThread.invoke(() -> {
+            if (oldCar != null) {
+                oldCar.hide();
+            }
+            if (oldPlayerCopyDisplay != null) {
+                oldPlayerCopyDisplay.hide();
+            }
+        });
+    }
 
-	@Subscribe
-	public void onGameStateChanged(GameStateChanged event)
-	{
-		if (event.getGameState() == GameState.LOGGED_IN)
-		{
-			car.registerAgain();
-		}
-		else
-		{
-			playerVelocity.reset();
-		}
-	}
+    @Subscribe
+    public void onGameStateChanged(GameStateChanged event) {
+        if (event.getGameState() == GameState.LOGGED_IN) {
+            car.addToSceneAgainOnNextMove();
+            playerCopyDisplay.addToSceneAgainOnNextMove();
+        } else {
+            playerVelocityTracker.reset();
+        }
+    }
 
-	@Subscribe
-	public void onClientTick(ClientTick tick)
-	{
-		Player player = getLoggedInPlayer();
-		if (player == null)
-		{
-			return;
-		}
+    @Subscribe
+    public void onClientTick(ClientTick tick) {
+        Player player = getLoggedInPlayer();
+        if (player == null) {
+            return;
+        }
 
-		LocalPoint position = player.getLocalLocation();
-		playerVelocity.addPosition(position.getX(), position.getY());
+        LocalPoint position = player.getLocalLocation();
+        playerVelocityTracker.addPosition(position.getX(), position.getY());
+        carMotion.updatePitchOnClientTick(playerVelocityTracker.getAcceleration());
 
-		if (++ticksSinceLog >= CLIENT_TICKS_PER_SEC)
-		{
-			ticksSinceLog = 0;
-			log.debug("x {} y {} speed {}", position.getX(), position.getY(), playerVelocity.getSpeed());
+        if (log.isDebugEnabled() && ++ticksSinceDebugLog >= CLIENT_TICKS_PER_SECOND) {
+            ticksSinceDebugLog = 0;
+            logPlayerDebugInfo(player);
+        }
+    }
 
-			Model model = player.getModel();
-			if (model != null) {
-				int[] textureCorners = model.getTexIndices1();
-				log.debug("player model: {} vertices, {} faces, x array length {}, texture face array length {}, priorities {}, bias {}",
-						model.getVerticesCount(), model.getFaceCount(), model.getVerticesX().length,
-						textureCorners == null ? 0 : textureCorners.length,
-						model.getFaceRenderPriorities() != null, model.getFaceBias() != null);
-			}
-		}
-	}
+    private void logPlayerDebugInfo(Player player) {
+        LocalPoint position = player.getLocalLocation();
+        log.debug("x {} y {} speed {}", position.getX(), position.getY(), playerVelocityTracker.getSpeed());
 
-	@Subscribe
-	public void onBeforeRender(BeforeRender event)
-	{
-		Player player = getLoggedInPlayer();
-		if (player == null || !car.build(client))
-		{
-			isCarShown = false;
-			return;
-		}
+        Model model = player.getModel();
+        if (model != null) {
+            int[] textureMappingCorners = model.getTexIndices1();
+            log.debug("player model: {} vertices, {} faces, x array length {}, {} texture mappings, priorities {}, bias {}",
+                    model.getVerticesCount(), model.getFaceCount(), model.getVerticesX().length,
+                    textureMappingCorners == null ? 0 : textureMappingCorners.length,
+                    model.getFaceRenderPriorities() != null, model.getFaceBias() != null);
+        }
+    }
 
-		driveCar(player);
-		isCarShown = true;
+    @Subscribe
+    public void onBeforeRender(BeforeRender event) {
+        Player player = getLoggedInPlayer();
+        isCarReplacingPlayer = player != null && car.buildIfNeeded(client);
+        if (!isCarReplacingPlayer) {
+            return;
+        }
 
-		buildPlayerCopy();
-		showPlayerCopy(player);
-	}
+        double deltaTime = measureDeltaTime();
+        updateCarMotion(deltaTime);
+        applyHiddenPartsSetting();
+        poseCar(deltaTime);
+        showCarAtPlayer(player);
 
-	private void buildPlayerCopy()
-	{
-		if (playerCopy != null || playerCopyFailed)
-		{
-			return;
-		}
+        if (config.showPlayerCopy()) {
+            playerCopyDisplay.update(client, player);
+        } else {
+            playerCopyDisplay.hide();
+        }
+    }
 
-		try
-		{
-			playerCopy = PlayerCopy.create(client);
-		}
-		catch (IllegalStateException e)
-		{
-			log.warn("failed to create player copy", e);
-			playerCopyFailed = true;
-			return;
-		}
+    private void updateCarMotion(double deltaTime) {
+        carMotion.update(
+                deltaTime,
+                playerVelocityTracker,
+                config.driftAmount() / 100.0,
+                Math.toRadians(config.maxDriftDegrees())
+        );
+    }
 
-		if (playerCopy != null)
-		{
-			playerCopyObject = new SceneObject(client, playerCopy.getModel());
+    private void poseCar(double deltaTime) {
+        double distanceMoved = playerVelocityTracker.getSpeed() * deltaTime;
+        car.pose(distanceMoved, carMotion.getSteerAngle(), carMotion.getRollAngle(), carMotion.getPitchAngle());
+    }
 
-			log.debug("player copy: room for {} vertices, {} faces, {} texture faces, priorities {}, bias {}",
-				playerCopy.getVertexCapacity(), playerCopy.getFaceCapacity(), playerCopy.getTextureFaceCapacity(),
-				playerCopy.hasFacePriorities(), playerCopy.hasFaceBias());
-		}
-	}
+    private void showCarAtPlayer(Player player) {
+        car.moveTo(player.getLocalLocation(), player.getWorldView().getPlane(), carMotion.getGameOrientation());
+        car.show();
+    }
 
-	private void showPlayerCopy(Player player) {
-		Model playerModel = player.getModel();
-		if (playerCopy == null || playerModel == null) {
-			return;
-		}
+    private double measureDeltaTime() {
+        long now = System.nanoTime();
+        double deltaTime = Math.min((now - nanosAtLastFrame) / NANOS_PER_SECOND, MAX_DELTA_TIME);
+        nanosAtLastFrame = now;
 
-		playerCopy.copyFacesOf(playerModel);
-		playerCopy.copyVerticesOf(playerModel);
+        return deltaTime;
+    }
 
-		LocalPoint position = player.getLocalLocation();
-		LocalPoint beside = new LocalPoint(position.getX() + 128, position.getY(), player.getWorldView());
+    private void applyHiddenPartsSetting() {
+        String text = config.showDebug() ? config.hiddenParts() : "";
+        if (text.equals(lastHiddenPartsText)) {
+            return;
+        }
 
-		playerCopyObject.moveTo(beside, player.getWorldView().getPlane(), player.getCurrentOrientation());
+        lastHiddenPartsText = text;
 
-		playerCopyObject.raise(player.getAnimationHeightOffset());
-		playerCopyObject.show();
-	}
+        Set<String> vertexGroupNames = new HashSet<>();
+        for (String name : text.split(",")) {
+            vertexGroupNames.add(name.strip());
+        }
 
-	private void driveCar(Player player)
-	{
-		long nanos = System.nanoTime();
-		double deltaTime = Math.min((nanos - nanosAtLastFrame) / NANOS_PER_SECOND, LONGEST_FRAME_SECONDS);
-		nanosAtLastFrame = nanos;
+        car.setHiddenVertexGroups(vertexGroupNames);
+    }
 
-		carMotion.update(
-			deltaTime,
-			playerVelocity,
-			config.driftAmount() / 100.0,
-			Math.toRadians(config.maxDriftAngle())
-		);
+    @Nullable
+    private Player getLoggedInPlayer() {
+        if (client.getGameState() != GameState.LOGGED_IN) {
+            return null;
+        }
 
-		hideDebugParts();
+        return client.getLocalPlayer();
+    }
 
-		car.moveTo(player.getLocalLocation(), player.getWorldView().getPlane(), carMotion.getOrientation());
-		car.pose(playerVelocity.getSpeed() * deltaTime, carMotion.getSteerAngle(), carMotion.getRollAngle(), carMotion.getPitchAngle());
-		car.show();
-	}
+    private boolean shouldDrawRenderable(Renderable renderable, boolean drawingUI) {
+        boolean isReplacedPlayer = isCarReplacingPlayer && renderable == client.getLocalPlayer();
+        return !isReplacedPlayer || drawingUI;
+    }
 
-	private void hideDebugParts()
-	{
-		String text = config.showDebug() ? config.hiddenParts() : "";
-		if (text.equals(hiddenPartsText))
-		{
-			return;
-		}
+    private static String readResource(String name) throws IOException {
+        try (InputStream in = VehiclePlugin.class.getResourceAsStream(name)) {
+            if (in == null) {
+                throw new FileNotFoundException(name + " not found");
+            }
 
-		hiddenPartsText = text;
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
 
-		Set<String> names = new HashSet<>();
-		for (String name : text.split(","))
-		{
-			names.add(name.strip());
-		}
-
-		car.setHiddenGroups(names);
-	}
-
-	@Nullable
-	private Player getLoggedInPlayer()
-	{
-		if (client.getGameState() != GameState.LOGGED_IN)
-		{
-			return null;
-		}
-
-		return client.getLocalPlayer();
-	}
-
-	private boolean shouldDrawPlayer(Renderable renderable, boolean drawingUI)
-	{
-		boolean isHiddenPlayer = isCarShown && renderable == client.getLocalPlayer();
-		return !isHiddenPlayer || drawingUI;
-	}
-
-	private static String readResource(String name) throws IOException
-	{
-		try (InputStream in = VehiclePlugin.class.getResourceAsStream(name))
-		{
-			if (in == null)
-			{
-				throw new FileNotFoundException(name + " not found");
-			}
-
-			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-		}
-	}
-
-	@Provides
-	VehicleConfig provideConfig(ConfigManager configManager)
-	{
-		return configManager.getConfig(VehicleConfig.class);
-	}
+    @Provides
+    VehicleConfig provideConfig(ConfigManager configManager) {
+        return configManager.getConfig(VehicleConfig.class);
+    }
 }

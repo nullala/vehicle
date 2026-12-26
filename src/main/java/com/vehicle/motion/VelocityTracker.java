@@ -1,54 +1,83 @@
 package com.vehicle.motion;
 
 import lombok.Getter;
+import net.runelite.api.Constants;
+import net.runelite.api.Perspective;
 
 public class VelocityTracker {
-    private static final double CLIENT_TICK = 0.02;
-    private static final int HISTORY = 6;
+    static final double SECONDS_PER_CLIENT_TICK = Constants.CLIENT_TICK_LENGTH / 1000.0;
+    private static final int HISTORY_SIZE = 6;
 
-    private static final double MOVING_SPEED = 40;
+    private static final double MIN_MOVING_SPEED = 40;
+    private static final int MIN_TELEPORT_DISTANCE = Perspective.LOCAL_TILE_SIZE;
 
-    private final int[] historyX = new int[HISTORY];
-    private final int[] historyY = new int[HISTORY];
-    private int next = 0;
-    private int count = 0;
+    private final int[] historyX = new int[HISTORY_SIZE];
+    private final int[] historyY = new int[HISTORY_SIZE];
+    private int nextSlot = 0;
+    private int filledSlots = 0;
 
     @Getter
     private double speed;
+
     @Getter
     private double heading;
+
     @Getter
-    private boolean isMoving = false;
+    private boolean moving = false;
+
+    @Getter
+    private double acceleration;
 
     public void reset() {
-        next = 0;
-        count = 0;
-        isMoving = false;
+        nextSlot = 0;
+        filledSlots = 0;
+        speed = 0;
+        acceleration = 0;
+        moving = false;
+    }
+
+    private boolean hasMeasuredSpeed() {
+        return filledSlots >= 2;
     }
 
     public void addPosition(int x, int y) {
-        historyX[next] = x;
-        historyY[next] = y;
+        if (isTeleport(x, y)) {
+            reset();
+        }
 
-        next = (next + 1) % HISTORY;
-        count = Math.min(HISTORY, count + 1);
+        boolean hadMeasuredSpeed = hasMeasuredSpeed();
+        double previousSpeed = speed;
 
-        if (count < 2) {
-            speed = 0;
-            isMoving = false;
+        historyX[nextSlot] = x;
+        historyY[nextSlot] = y;
+
+        nextSlot = (nextSlot + 1) % HISTORY_SIZE;
+        filledSlots = Math.min(HISTORY_SIZE, filledSlots + 1);
+
+        if (!hasMeasuredSpeed()) {
             return;
         }
 
-        int oldest = (next + HISTORY - count) % HISTORY;
-        double seconds = (count - 1) * CLIENT_TICK;
+        int oldestSlot = (nextSlot + HISTORY_SIZE - filledSlots) % HISTORY_SIZE;
+        double seconds = (filledSlots - 1) * SECONDS_PER_CLIENT_TICK;
 
-        double velocityX = (x - historyX[oldest]) / seconds;
-        double velocityY = (y - historyY[oldest]) / seconds;
+        double velocityX = (x - historyX[oldestSlot]) / seconds;
+        double velocityY = (y - historyY[oldestSlot]) / seconds;
 
         speed = Math.hypot(velocityX, velocityY);
-        isMoving = speed > MOVING_SPEED;
-        if (isMoving) {
+        acceleration = hadMeasuredSpeed ? (speed - previousSpeed) / SECONDS_PER_CLIENT_TICK : 0;
+        moving = speed > MIN_MOVING_SPEED;
+        if (moving) {
             heading = Math.atan2(-velocityX, -velocityY);
         }
+    }
+
+    private boolean isTeleport(int x, int y) {
+        if (filledSlots == 0) {
+            return false;
+        }
+
+        int previousSlot = (nextSlot + HISTORY_SIZE - 1) % HISTORY_SIZE;
+        return Math.hypot(x - historyX[previousSlot], y - historyY[previousSlot]) >= MIN_TELEPORT_DISTANCE;
     }
 }

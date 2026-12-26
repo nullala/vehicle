@@ -2,6 +2,7 @@ package com.vehicle.car;
 
 import com.vehicle.meshkit.Mesh;
 import com.vehicle.meshkit.MeshModel;
+import com.vehicle.meshkit.Rotation;
 import com.vehicle.meshkit.Vector3;
 import com.vehicle.meshkit.VertexGroup;
 
@@ -10,55 +11,60 @@ import lombok.Getter;
 import java.util.List;
 
 public class Body {
-    private static final double MAX_ROLL = Math.toRadians(7);
-    private static final double MAX_PITCH = Math.toRadians(3);
+    private static final double MAX_ROLL_ANGLE = Math.toRadians(7);
+    private static final double MAX_PITCH_ANGLE = Math.toRadians(3);
 
-    private final Mesh mesh;
     @Getter
     private final Vector3 pivot;
     private final List<VertexGroup> vertexGroups;
 
     @Getter
-    private double rollRadians;
+    private final float tiltMargin;
 
     @Getter
-    private double pitchRadians;
+    private double rollAngle;
+
+    @Getter
+    private double pitchAngle;
 
     public Body(Mesh mesh, Vector3 pivot, VertexGroup... vertexGroups) {
-        this.mesh = mesh;
         this.pivot = pivot;
         this.vertexGroups = List.of(vertexGroups);
+        this.tiltMargin = calculateTiltMargin(mesh);
     }
 
-    public void tilt(MeshModel meshModel, double targetRollRadians, double targetPitchRadians) {
-        rollRadians = Math.max(-MAX_ROLL, Math.min(MAX_ROLL, targetRollRadians));
-        pitchRadians = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, targetPitchRadians));
+    private float calculateTiltMargin(Mesh mesh) {
+        double maxRollRadius = 0;
+        double maxPitchRadius = 0;
 
         for (VertexGroup vertexGroup : vertexGroups) {
-            for (int index : vertexGroup.getVertexIndices()) {
-                Vector3 pos = mesh.getVertices().get(index)
-                        .minus(pivot)
-                        .rotateZ(rollRadians)
-                        .rotateX(pitchRadians)
-                        .plus(pivot);
-
-                meshModel.setVertex(index, pos);
-            }
-        }
-    }
-
-    public float getTiltMargin() {
-        double rollRadius = 0;
-        double pitchRadius = 0;
-
-        for (VertexGroup vertexGroup : vertexGroups) {
-            for (int index : vertexGroup.getVertexIndices()) {
-                Vector3 fromPivot = mesh.getVertices().get(index).minus(pivot);
-                rollRadius = Math.max(rollRadius, Math.hypot(fromPivot.getX(), fromPivot.getY()));
-                pitchRadius = Math.max(pitchRadius, Math.hypot(fromPivot.getY(), fromPivot.getZ()));
+            for (Vector3 vertex : mesh.getVerticesOfVertexGroup(vertexGroup)) {
+                Vector3 offsetFromPivot = vertex.minus(pivot);
+                maxRollRadius = Math.max(maxRollRadius, Math.hypot(offsetFromPivot.getX(), offsetFromPivot.getY()));
+                maxPitchRadius = Math.max(maxPitchRadius, Math.hypot(offsetFromPivot.getY(), offsetFromPivot.getZ()));
             }
         }
 
-        return (float) (rollRadius * MAX_ROLL + pitchRadius * MAX_PITCH);
+        return (float) (maxRollRadius * MAX_ROLL_ANGLE + maxPitchRadius * MAX_PITCH_ANGLE);
+    }
+
+    public void pose(MeshModel meshModel, double targetRollAngle, double targetPitchAngle) {
+        rollAngle = clamp(targetRollAngle, MAX_ROLL_ANGLE);
+        pitchAngle = clamp(targetPitchAngle, MAX_PITCH_ANGLE);
+
+        Rotation rollRotation = Rotation.getRotationAroundZ(rollAngle);
+        Rotation pitchRotation = Rotation.getRotationAroundX(pitchAngle);
+
+        for (VertexGroup vertexGroup : vertexGroups) {
+            meshModel.poseVertexGroup(vertexGroup, positionInMesh -> positionInMesh
+                    .minus(pivot)
+                    .rotate(rollRotation)
+                    .rotate(pitchRotation)
+                    .plus(pivot));
+        }
+    }
+
+    private static double clamp(double value, double limit) {
+        return Math.max(-limit, Math.min(limit, value));
     }
 }

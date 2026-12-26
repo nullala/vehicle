@@ -3,60 +3,62 @@ package com.vehicle.meshkit;
 import java.util.HashMap;
 import java.util.Map;
 
-public class MtlParser {
-    private static final int DEFAULT_RGB = 0xCCCCCC;
-    private static final int OPAQUE = 0;
+final class MtlParser {
+    private MtlParser() {
+    }
 
-    public static Map<String, Material> parse(String text) {
-        Map<String, Material> materialByName = new HashMap<>();
+    static Map<String, Material> parse(String mtlText) {
+        Map<String, Material> materialsByName = new HashMap<>();
 
         String materialName = null;
-        int rgb = DEFAULT_RGB;
-        int alpha = OPAQUE;
+        int rgb = Material.DEFAULT_RGB;
+        int transparency = Material.OPAQUE;
 
-        for (String line : text.split("\n")) {
-            String stripped = line.strip();
-            String[] words = stripped.split("\\s+");
+        for (String line : mtlText.split("\n")) {
+            String trimmedLine = ObjParser.removeComment(line).strip();
+            String[] words = trimmedLine.split("\\s+");
             switch (words[0]) {
                 case "newmtl":
                     if (materialName != null) {
-                        materialByName.put(materialName, new Material(rgb, alpha, materialName));
+                        materialsByName.put(materialName, new Material(rgb, transparency, materialName));
                     }
-                    materialName = stripped.substring("newmtl".length()).strip();
-                    rgb = DEFAULT_RGB;
-                    alpha = OPAQUE;
+                    materialName = trimmedLine.substring("newmtl".length()).strip();
+                    rgb = Material.DEFAULT_RGB;
+                    transparency = Material.OPAQUE;
                     break;
                 case "Kd":
                     rgb = parseColor(words);
                     break;
                 case "d":
-                    alpha = Math.round((1 - Float.parseFloat(words[1])) * 255);
+                    float opacity = Float.parseFloat(words[1]);
+                    transparency = Math.round((1 - opacity) * 255);
                     break;
             }
         }
 
         if (materialName != null) {
-            materialByName.put(materialName, new Material(rgb, alpha, materialName));
+            materialsByName.put(materialName, new Material(rgb, transparency, materialName));
         }
 
-        return materialByName;
+        return materialsByName;
     }
 
     private static int parseColor(String[] words) {
-        int red = Math.round(linearToSrgb(clamp(Float.parseFloat(words[1]), 0, 1)) * 255);
-        int green = Math.round(linearToSrgb(clamp(Float.parseFloat(words[2]), 0, 1)) * 255);
-        int blue = Math.round(linearToSrgb(clamp(Float.parseFloat(words[3]), 0, 1)) * 255);
+        int red = parseColorChannel(words[1]);
+        int green = parseColorChannel(words[2]);
+        int blue = parseColorChannel(words[3]);
 
         return red << 16 | green << 8 | blue;
     }
 
-    public static float clamp(float value, float min, float max) {
-        return Math.min(max, Math.max(value, min));
+    private static int parseColorChannel(String word) {
+        float linearValue = Math.min(1, Math.max(0, Float.parseFloat(word)));
+        return Math.round(linearToSrgb(linearValue) * 255);
     }
 
-    private static float linearToSrgb(float linear) {
-        return linear <= 0.0031308f
-                ? linear * 12.92f
-                : (float) (1.055 * Math.pow(linear, 1 / 2.4) - 0.055);
+    private static float linearToSrgb(float linearValue) {
+        return linearValue <= 0.0031308f
+                ? linearValue * 12.92f
+                : (float) (1.055 * Math.pow(linearValue, 1 / 2.4) - 0.055);
     }
 }

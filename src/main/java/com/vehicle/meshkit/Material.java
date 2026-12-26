@@ -6,7 +6,10 @@ import lombok.Getter;
 @AllArgsConstructor
 @Getter
 public class Material {
-    private int rgb;
-    private int alpha;
-    private String name;
+    public static final int DEFAULT_RGB = 0xCCCCCC;
+    public static final int OPAQUE = 0;
+
+    private final int rgb;
+    private final int transparency;
+    private final String name;
 }
