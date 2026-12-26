@@ -117,7 +117,7 @@ public class Car {
             return false;
         }
 
-        sceneObject = new SceneObject(client, meshModel.getModel());
+        sceneObject = new SceneObject(client, meshModel::getModel);
         return true;
     }
 
@@ -161,21 +161,15 @@ public class Car {
         }
     }
 
-    public void show() {
+    public void showAt(LocalPoint position, int plane, int orientation) {
         if (isBuilt()) {
-            sceneObject.show();
+            sceneObject.showAt(position, plane, orientation, 0);
         }
     }
 
-    public void moveTo(LocalPoint position, int plane, int orientation) {
+    public void invalidateRegistration() {
         if (isBuilt()) {
-            sceneObject.moveTo(position, plane, orientation);
-        }
-    }
-
-    public void addToSceneAgainOnNextMove() {
-        if (isBuilt()) {
-            sceneObject.addToSceneAgainOnNextMove();
+            sceneObject.invalidateRegistration();
         }
     }
 }

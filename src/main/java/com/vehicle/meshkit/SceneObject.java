@@ -2,47 +2,54 @@ package com.vehicle.meshkit;
 
 import net.runelite.api.Client;
 import net.runelite.api.Model;
-import net.runelite.api.RuneLiteObject;
+import net.runelite.api.Perspective;
+import net.runelite.api.RuneLiteObjectController;
 import net.runelite.api.coords.LocalPoint;
 
-public class SceneObject {
-    private final RuneLiteObject runeLiteObject;
-    private boolean mustBeAddedToSceneAgain;
+import javax.annotation.Nullable;
+import java.util.function.Supplier;
 
-    public SceneObject(Client client, Model model) {
-        runeLiteObject = client.createRuneLiteObject();
-        runeLiteObject.setModel(model);
+public class SceneObject extends RuneLiteObjectController {
+    private final Client client;
+    private final Supplier<Model> modelSupplier;
+    private boolean registrationInvalidated;
+
+    public SceneObject(Client client, Supplier<Model> modelSupplier) {
+        this.client = client;
+        this.modelSupplier = modelSupplier;
     }
 
-    public void addToSceneAgainOnNextMove() {
-        mustBeAddedToSceneAgain = true;
+    @Nullable
+    @Override
+    public Model getModel() {
+        return modelSupplier.get();
     }
 
-    public void moveTo(LocalPoint position, int plane, int orientation) {
-        if (mustBeAddedToSceneAgain) {
-            mustBeAddedToSceneAgain = false;
-            runeLiteObject.setActive(false);
+    public void invalidateRegistration() {
+        registrationInvalidated = true;
+    }
+
+    public void showAt(LocalPoint position, int plane, int orientation, int heightAboveGround) {
+        // Remove the object from its old world view before setLocation changes that ID.
+        boolean registered = client.isRuneLiteObjectRegistered(this);
+        if (registered && (registrationInvalidated || position.getWorldView() != getWorldView())) {
+            client.removeRuneLiteObject(this);
+            registered = false;
         }
+        registrationInvalidated = false;
 
-        runeLiteObject.setLocation(position, plane);
-        runeLiteObject.setOrientation(orientation);
-    }
+        setLocation(position, plane);
+        setZ(Perspective.getTileHeight(client, position, plane) - heightAboveGround);
+        setOrientation(orientation);
 
-    public void moveTo(LocalPoint position, int plane, int orientation, int heightAboveGround) {
-        moveTo(position, plane, orientation);
-        runeLiteObject.setZ(runeLiteObject.getZ() - heightAboveGround);
-    }
-
-    public void show() {
-        if (!runeLiteObject.isActive()) {
-            runeLiteObject.setActive(true);
+        if (!registered) {
+            client.registerRuneLiteObject(this);
         }
     }
 
     public void hide() {
-        if (runeLiteObject.isActive()) {
-            runeLiteObject.setActive(false);
+        if (client.isRuneLiteObjectRegistered(this)) {
+            client.removeRuneLiteObject(this);
         }
     }
-
 }

@@ -68,7 +68,7 @@ public class VehiclePlugin extends Plugin {
     private final RenderCallback renderCallback = new RenderCallback() {
         @Override
         public boolean addEntity(Renderable renderable, boolean drawingUI) {
-            return shouldDrawRenderable(renderable, drawingUI);
+            return drawingUI || !isCarReplacingPlayer || renderable != client.getLocalPlayer();
         }
     };
 
@@ -86,7 +86,7 @@ public class VehiclePlugin extends Plugin {
         Mesh mesh = ObjParser.parse(readResource("ae86.obj"), readResource("ae86.mtl"), GAME_UNITS_PER_METER);
 
         car = new Car(mesh);
-        playerCopyDisplay = new PlayerCopyDisplay();
+        playerCopyDisplay = new PlayerCopyDisplay(client);
 
         playerVelocityTracker.reset();
         carMotion.reset();
@@ -107,11 +107,11 @@ public class VehiclePlugin extends Plugin {
         renderCallbackManager.unregister(renderCallback);
         overlayManager.remove(debugOverlay);
 
-        isCarReplacingPlayer = false;
-
         Car oldCar = car;
         PlayerCopyDisplay oldPlayerCopyDisplay = playerCopyDisplay;
         clientThread.invoke(() -> {
+            isCarReplacingPlayer = false;
+
             if (oldCar != null) {
                 oldCar.hide();
             }
@@ -124,8 +124,8 @@ public class VehiclePlugin extends Plugin {
     @Subscribe
     public void onGameStateChanged(GameStateChanged event) {
         if (event.getGameState() == GameState.LOGGED_IN) {
-            car.addToSceneAgainOnNextMove();
-            playerCopyDisplay.addToSceneAgainOnNextMove();
+            car.invalidateRegistration();
+            playerCopyDisplay.invalidateRegistration();
         } else {
             playerVelocityTracker.reset();
         }
@@ -174,10 +174,10 @@ public class VehiclePlugin extends Plugin {
         updateCarMotion(deltaTime);
         applyHiddenPartsSetting();
         poseCar(deltaTime);
-        showCarAtPlayer(player);
+        car.showAt(player.getLocalLocation(), player.getWorldView().getPlane(), carMotion.getGameOrientation());
 
         if (config.showPlayerCopy()) {
-            playerCopyDisplay.update(client, player);
+            playerCopyDisplay.showBeside(player);
         } else {
             playerCopyDisplay.hide();
         }
@@ -195,11 +195,6 @@ public class VehiclePlugin extends Plugin {
     private void poseCar(double deltaTime) {
         double distanceMoved = playerVelocityTracker.getSpeed() * deltaTime;
         car.pose(distanceMoved, carMotion.getSteerAngle(), carMotion.getRollAngle(), carMotion.getPitchAngle());
-    }
-
-    private void showCarAtPlayer(Player player) {
-        car.moveTo(player.getLocalLocation(), player.getWorldView().getPlane(), carMotion.getGameOrientation());
-        car.show();
     }
 
     private double measureDeltaTime() {
@@ -233,11 +228,6 @@ public class VehiclePlugin extends Plugin {
         }
 
         return client.getLocalPlayer();
-    }
-
-    private boolean shouldDrawRenderable(Renderable renderable, boolean drawingUI) {
-        boolean isReplacedPlayer = isCarReplacingPlayer && renderable == client.getLocalPlayer();
-        return !isReplacedPlayer || drawingUI;
     }
 
     private static String readResource(String name) throws IOException {
